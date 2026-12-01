@@ -10,6 +10,7 @@ dependencies = [
     "numpy>=2.2.0,<3.0.0",
     "pandas<3.0.0",
     "polars>=2.0.0,<2.3.0",
+    "pyarrow>=26.0.1",
     "pykalman==0.10.*",
     "pyyaml<7.0.0",
     "scipy>1.16",
