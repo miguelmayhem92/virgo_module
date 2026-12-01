@@ -9,23 +9,19 @@ from ta.momentum import (
 )
 from ta.trend import VortexIndicator
 
-GLOBAL_COLUMNS = ["Date", "Open", "High", "Low", "Close", "Volume"]
-
 
 class DataTransformations:
-    def __init__(self, data:pl.DataFrame):
-        self.df = data
-        self._inspect(data.columns)
+    def __init__(self):
         self.param_collector = {"features": [], "signals": []}
 
-    def compute_log_return(self, lags, apply_on, feature_name=False, save_params: bool = True):
+    def compute_log_return(self, df:pl.DataFrame, lags:int=3, apply_to:str="Close", feature_name:bool   =False, save_params: bool = True)-> pl.DataFrame:
         """
         compute log return given some lags
 
         Parameters
         ----------
         lags (int): lag to apply log return
-        apply_on (str): column to apply log return
+        apply_to (str): column to apply log return
         feature_name (str): rename resuling name
 
         Returns
@@ -33,58 +29,62 @@ class DataTransformations:
         None
         """
 
-        feature_name = feature_name if feature_name else f"{apply_on}_log_return"
-        self.df = self.df.with_columns(
-            (pl.col(apply_on) / pl.col(apply_on).shift(lags)).log().alias(feature_name)
+        feature_name = feature_name if feature_name else f"{apply_to}_log_return"
+        df = df.with_columns(
+            (pl.col(apply_to) / pl.col(apply_to).shift(lags)).log().alias(feature_name)
         )
         if save_params:
-            self.param_collector[feature_name] = {"lags": lags, "apply_on": apply_on}
+            self.param_collector[feature_name] = {"lags": lags, "apply_to": apply_to}
+        return df
 
-    def compute_log_volatility(self, trad_days, apply_on, feature_name=False, save_params: bool = True):
+    def compute_log_volatility(self, df:pl.DataFrame, apply_to:str, trad_days:int=20, feature_name:bool = False, save_params: bool = True)-> pl.DataFrame:
         """
-        compute log return given some lags
+        compute log volatility given some trading days
 
         Parameters
         ----------
         trad_days (int): window function to calculate standard deviation
-        apply_on (str): column to apply computation
+        apply_to (str): column to apply computation
         feature_name (str): resulting feature name
 
         Returns
         -------
         None
         """
-        feature_name = feature_name if feature_name else f"{apply_on}_log_return_{trad_days}"
-        self.df = self.df.with_columns(
-            (pl.col(apply_on).rolling_std(trad_days) * np.sqrt(252)).alias(feature_name)
+        feature_name = feature_name if feature_name else f"{apply_to}_volatility_{trad_days}td"
+        df = df.with_columns(
+            (pl.col(apply_to).rolling_std(trad_days) * np.sqrt(252)).alias(feature_name)
         )
         if save_params:
-            self.param_collector[feature_name] = {"trad_days": trad_days, "apply_on": apply_on}
+            self.param_collector[feature_name] = {"trad_days": trad_days, "apply_to": apply_to}
+        return df
 
-    def compute_rsi(self, window:int = 14, apply_on:str = 'Close', compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True):
-        feature_name = f"RSI_{window}d_on_{apply_on}"
-        close = self.df.select(apply_on).to_numpy()
+    def compute_rsi(self, df:pl.DataFrame, window:int = 14, apply_to:str = 'Close',
+                     compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True) -> pl.DataFrame:
+        feature_name = f"RSI_{window}d_on_{apply_to}"
+        close = df.select(apply_to).to_pandas()[apply_to]
         rsi = RSIIndicator(close = close, window = window).rsi()
-        rsi = rsi.replace([np.inf, -np.inf], 0).fillna(method = 'ffill')
-        self.df = self.df.with_columns(pl.Series(feature_name, rsi))
+        rsi = rsi.replace([np.inf, -np.inf], 0).ffill()
+        df = df.with_columns(pl.Series(feature_name, rsi))
 
         if compute_clip_bands:
-            self._compute_clip_bands(feature_name, threshold)
+            df = self._compute_clip_bands(df, feature_name, threshold)
 
         if save_params:
-            self.param_collector[feature_name] = {"window": window, "apply_on": apply_on}
+            self.param_collector[feature_name] = {"window": window, "apply_to": apply_to}
             if compute_clip_bands:
                 self.param_collector[feature_name]["threshold"] = threshold
                 self.log_features_standard(feature_name)
+        return df
 
-    def compute_relative_ma(self, ma1, ma2, apply_on:str = 'Close', threshold:float = 1.5, compute_clip_bands: bool = False, save_params: bool = True):
-        feature_name = f"rel_ma_spread_{ma1}d_{ma2}d_on_{apply_on}"
+    def compute_relative_ma(self, df:pl.DataFrame, ma1:int, ma2:int, apply_to:str = 'Close', threshold:float = 1.5, compute_clip_bands: bool = False, save_params: bool = True)-> pl.DataFrame:
+        feature_name = f"rel_ma_spread_{ma1}d_{ma2}d_on_{apply_to}"
 
         ma1_col = f"MA_{ma1}"
         ma2_col = f"MA_{ma2}"
 
-        self.df = (
-            self.df.with_row_index("_row")
+        df = (
+            df.with_row_index("_row")
             .sort("Date")
             .with_columns(
                 pl.col("Close").rolling_mean(window_size=ma1, min_samples=1).alias(ma1_col),
@@ -96,101 +96,102 @@ class DataTransformations:
             .drop("_row", ma1_col, ma2_col)
         )
         if compute_clip_bands:
-            self._compute_clip_bands(feature_name, threshold)
+            df = self._compute_clip_bands(df, feature_name, threshold)
 
         if save_params:
-            self.param_collector[feature_name] = {"ma1": ma1, "ma2": ma2, "apply_on": apply_on}
+            self.param_collector[feature_name] = {"ma1": ma1, "ma2": ma2, "apply_to": apply_to}
             if compute_clip_bands:
                 self.param_collector[feature_name]["threshold"] = threshold
                 self.log_features_standard(feature_name)
+        return df
 
-    def compute_roc(self, window:int = 14, apply_on:str = 'Close', compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True):
-        feature_name = f"ROC_{window}d_on_{apply_on}"
-        close = self.df.select(apply_on).to_numpy()
+    def compute_roc(self, df:pl.DataFrame, window:int = 14, apply_to:str = 'Close', compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True)-> pl.DataFrame:
+        feature_name = f"ROC_{window}d_on_{apply_to}"
+        close = df.select(apply_to).to_pandas()[apply_to]
         roc = ROCIndicator(close = close, window = window).roc()
-        roc = roc.replace([np.inf, -np.inf], 0).fillna(method = 'ffill')
-        self.df = self.df.with_columns(pl.Series(feature_name, roc))
+        roc = roc.replace([np.inf, -np.inf], 0).ffill()
+        df = df.with_columns(pl.Series(feature_name, roc))
 
         if compute_clip_bands:
-            self._compute_clip_bands(feature_name, threshold)
+            df = self._compute_clip_bands(df, feature_name, threshold)
 
         if save_params:
-            self.param_collector[feature_name] = {"window": window, "apply_on": apply_on}
+            self.param_collector[feature_name] = {"window": window, "apply_to": apply_to}
             if compute_clip_bands:
                 self.param_collector[feature_name]["threshold"] = threshold
                 self.log_features_standard(feature_name)
+        return df
 
-    def compute_stoch_rsi(self, window:int = 14, smooth1:int = 3, smooth2:int = 3, apply_on:str = 'Close', compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True):
-        feature_name = f"StochRSI_{window}d_{smooth1}d_{smooth2}d_on_{apply_on}"
-        close = self.df.select(apply_on).to_numpy()
+    def compute_stoch_rsi(self, df:pl.DataFrame, window:int = 14, smooth1:int = 3, smooth2:int = 3, apply_to:str = 'Close', compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True)-> pl.DataFrame:
+        feature_name = f"StochRSI_{window}d_{smooth1}d_{smooth2}d_on_{apply_to}"
+        close = df.select(apply_to).to_pandas()[apply_to]
         stoch_rsi = StochRSIIndicator(close = close, window = window, smooth1 = smooth1, smooth2 = smooth2).stochrsi()
-        stoch_rsi = stoch_rsi.replace([np.inf, -np.inf], 0).fillna(method = 'ffill')
-        self.df = self.df.with_columns(pl.Series(feature_name, stoch_rsi))
+        stoch_rsi = stoch_rsi.replace([np.inf, -np.inf], 0).ffill()
+        df = df.with_columns(pl.Series(feature_name, stoch_rsi))
 
         if compute_clip_bands:
-            self._compute_clip_bands(feature_name, threshold)
+            df = self._compute_clip_bands(df, feature_name, threshold)
 
         if save_params:
-            self.param_collector[feature_name] = {"window": window, "smooth1": smooth1, "smooth2": smooth2, "apply_on": apply_on}
+            self.param_collector[feature_name] = {"window": window, "smooth1": smooth1, "smooth2": smooth2, "apply_to": apply_to}
             if compute_clip_bands:
                 self.param_collector[feature_name]["threshold"] = threshold
                 self.log_features_standard(feature_name)
+        return df
 
-    def compute_stochastic_oscillator(self, window:int = 14, smooth1:int = 3, smooth2:int = 3, apply_on:str = 'Close', compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True):
-        feature_name = f"StochasticOscillator_{window}d_{smooth1}d_{smooth2}d_on_{apply_on}"
-        close = self.df.select(apply_on).to_numpy()
+    def compute_stochastic_oscillator(self, df:pl.DataFrame, window:int = 14, smooth1:int = 3, smooth2:int = 3, apply_to:str = 'Close', compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True)-> pl.DataFrame:
+        feature_name = f"StochasticOscillator_{window}d_{smooth1}d_{smooth2}d_on_{apply_to}"
+        close = df.select(apply_to).to_pandas()[apply_to]
         stoch_osc = StochasticOscillator(close = close, window = window, smooth1 = smooth1, smooth2 = smooth2).stoch()
-        stoch_osc = stoch_osc.replace([np.inf, -np.inf], 0).fillna(method = 'ffill')
-        self.df = self.df.with_columns(pl.Series(feature_name, stoch_osc))
+        stoch_osc = stoch_osc.replace([np.inf, -np.inf], 0).ffill()
+        df = df.with_columns(pl.Series(feature_name, stoch_osc))
 
         if compute_clip_bands:
             self._compute_clip_bands(feature_name, threshold)
 
         if save_params:
-            self.param_collector[feature_name] = {"window": window, "smooth1": smooth1, "smooth2": smooth2, "apply_on": apply_on}
+            self.param_collector[feature_name] = {"window": window, "smooth1": smooth1, "smooth2": smooth2, "apply_to": apply_to}
             if compute_clip_bands:
                 self.param_collector[feature_name]["threshold"] = threshold
                 self.log_features_standard(feature_name)
+        return df
 
-    def compute_williams_r(self, window:int = 14, apply_on:str = 'Close', compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True):
-        feature_name = f"WilliamsR_{window}d_on_{apply_on}"
-        close = self.df.select(apply_on).to_numpy()
+    def compute_williams_r(self, df:pl.DataFrame, window:int = 14, apply_to:str = 'Close', compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True)-> pl.DataFrame:
+        feature_name = f"WilliamsR_{window}d_on_{apply_to}"
+        close = df.select(apply_to).to_pandas()[apply_to]
         williams_r = WilliamsRIndicator(close = close, window = window).williams_r()
-        williams_r = williams_r.replace([np.inf, -np.inf], 0).fillna(method = 'ffill')
-        self.df = self.df.with_columns(pl.Series(feature_name, williams_r))
+        williams_r = williams_r.replace([np.inf, -np.inf], 0).ffill()
+        df = df.with_columns(pl.Series(feature_name, williams_r))
 
         if compute_clip_bands:
             self._compute_clip_bands(feature_name, threshold)
 
         if save_params:
-            self.param_collector[feature_name] = {"window": window, "apply_on": apply_on}
+            self.param_collector[feature_name] = {"window": window, "apply_to": apply_to}
             if compute_clip_bands:
                 self.param_collector[feature_name]["threshold"] = threshold
                 self.log_features_standard(feature_name)
+        return df
 
-    def compute_vortex(self, window:int = 14, apply_on:str = 'Close', compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True):
-        feature_name = f"Vortex_{window}d_on_{apply_on}"
-        close = self.df.select(apply_on).to_numpy()
+    def compute_vortex(self, df:pl.DataFrame, window:int = 14, apply_to:str = 'Close', compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True)-> pl.DataFrame:
+        feature_name = f"Vortex_{window}d_on_{apply_to}"
+        close = df.select(apply_to).to_pandas()[apply_to]
         vortex = VortexIndicator(close = close, window = window).vortex_indicator_pos()
-        vortex = vortex.replace([np.inf, -np.inf], 0).fillna(method = 'ffill')
-        self.df = self.df.with_columns(pl.Series(feature_name, vortex))
+        vortex = vortex.replace([np.inf, -np.inf], 0).ffill()
+        df = df.with_columns(pl.Series(feature_name, vortex))
 
         if compute_clip_bands:
             self._compute_clip_bands(feature_name, threshold)
 
         if save_params:
-            self.param_collector[feature_name] = {"window": window, "apply_on": apply_on}
+            self.param_collector[feature_name] = {"window": window, "apply_to": apply_to}
             if compute_clip_bands:
                 self.param_collector[feature_name]["threshold"] = threshold
                 self.log_features_standard(feature_name)
+        return df
 
-    def _inspect(self, columns: list):
-        for col in columns:
-            if col not in GLOBAL_COLUMNS:
-                raise ValueError(f"Column '{col}' not found in the DataFrame.")
-
-
-    def _compute_clip_bands(self,feature_name:str, threshold:float):
+    @staticmethod
+    def _compute_clip_bands(df:pl.DataFrame, feature_name:str, threshold:float)-> pl.DataFrame:
 
         """
         compute outlier detection for a given signal, Note that this follows mean reversion procedure and feature has to be stationary. Also botton and roof resulting signals is attached to the dataframe
@@ -210,8 +211,8 @@ class DataTransformations:
         up_rs = f"up_rollstd_{f}"
         low_rs = f"low_rollstd_{f}"
 
-        self.df = (
-            self.df.with_row_index("_row")
+        df = (
+            df.with_row_index("_row")
             .with_columns(
                 ((pl.col(f) - pl.col(f).mean()) / pl.col(f).std()).alias(norm)
             )
@@ -233,6 +234,7 @@ class DataTransformations:
             )
             .drop(["_row", norm, up_rs, low_rs, f"lower_{f}", f"upper_{f}"])
         )
+        return df
 
     def log_features_standard(self, feature_name):
         """
