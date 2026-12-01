@@ -77,7 +77,7 @@ class DataTransformations:
                 self.log_features_standard(feature_name)
         return df
 
-    def compute_relative_ma(self, df:pl.DataFrame, ma1:int, ma2:int, apply_to:str = 'Close', threshold:float = 1.5, compute_clip_bands: bool = False, save_params: bool = True)-> pl.DataFrame:
+    def compute_relative_ma(self, df:pl.DataFrame, ma1:int=4, ma2:int=7, apply_to:str = 'Close', threshold:float = 1.5, compute_clip_bands: bool = False, save_params: bool = True)-> pl.DataFrame:
         feature_name = f"rel_ma_spread_{ma1}d_{ma2}d_on_{apply_to}"
 
         ma1_col = f"MA_{ma1}"
@@ -139,52 +139,70 @@ class DataTransformations:
                 self.log_features_standard(feature_name)
         return df
 
-    def compute_stochastic_oscillator(self, df:pl.DataFrame, window:int = 14, smooth1:int = 3, smooth2:int = 3, apply_to:str = 'Close', compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True)-> pl.DataFrame:
-        feature_name = f"StochasticOscillator_{window}d_{smooth1}d_{smooth2}d_on_{apply_to}"
+    def compute_stochastic_oscillator(
+            self,df:pl.DataFrame, window:int = 14, smooth_window:int = 3, 
+            apply_to:str = 'Close', apply_to_high:str = 'High', apply_to_low:str = 'Low',
+            compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True
+            )-> pl.DataFrame:
+        feature_name = f"StochasticOscillator_{window}d_{smooth_window}d_on_{apply_to}"
         close = df.select(apply_to).to_pandas()[apply_to]
-        stoch_osc = StochasticOscillator(close = close, window = window, smooth1 = smooth1, smooth2 = smooth2).stoch()
+        high = df.select(apply_to_high).to_pandas()[apply_to_high]
+        low = df.select(apply_to_low).to_pandas()[apply_to_low]
+        stoch_osc = StochasticOscillator(close = close, high = high, low = low, window = window, smooth_window = smooth_window).stoch()
         stoch_osc = stoch_osc.replace([np.inf, -np.inf], 0).ffill()
         df = df.with_columns(pl.Series(feature_name, stoch_osc))
 
         if compute_clip_bands:
-            self._compute_clip_bands(feature_name, threshold)
+            df = self._compute_clip_bands(df, feature_name, threshold)
 
         if save_params:
-            self.param_collector[feature_name] = {"window": window, "smooth1": smooth1, "smooth2": smooth2, "apply_to": apply_to}
+            self.param_collector[feature_name] = {"window": window, "smooth_window": smooth_window, "apply_to": apply_to, "apply_to_high": apply_to_high, "apply_to_low": apply_to_low}
             if compute_clip_bands:
                 self.param_collector[feature_name]["threshold"] = threshold
                 self.log_features_standard(feature_name)
         return df
 
-    def compute_williams_r(self, df:pl.DataFrame, window:int = 14, apply_to:str = 'Close', compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True)-> pl.DataFrame:
-        feature_name = f"WilliamsR_{window}d_on_{apply_to}"
+    def compute_williams_r(
+            self, df:pl.DataFrame, lbp:int = 14, 
+            apply_to:str = 'Close', apply_to_high:str = 'High', apply_to_low:str = 'Low',
+            compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True
+            )-> pl.DataFrame:
+        feature_name = f"WilliamsR_{lbp}d_on_{apply_to}"
         close = df.select(apply_to).to_pandas()[apply_to]
-        williams_r = WilliamsRIndicator(close = close, window = window).williams_r()
+        high = df.select(apply_to_high).to_pandas()[apply_to_high]
+        low = df.select(apply_to_low).to_pandas()[apply_to_low]
+        williams_r = WilliamsRIndicator(close = close, high = high, low = low, lbp = lbp).williams_r()
         williams_r = williams_r.replace([np.inf, -np.inf], 0).ffill()
         df = df.with_columns(pl.Series(feature_name, williams_r))
 
         if compute_clip_bands:
-            self._compute_clip_bands(feature_name, threshold)
+            df = self._compute_clip_bands(df, feature_name, threshold)
 
         if save_params:
-            self.param_collector[feature_name] = {"window": window, "apply_to": apply_to}
+            self.param_collector[feature_name] = {"lbp": lbp, "apply_to": apply_to, "apply_to_high": apply_to_high, "apply_to_low": apply_to_low}
             if compute_clip_bands:
                 self.param_collector[feature_name]["threshold"] = threshold
                 self.log_features_standard(feature_name)
         return df
 
-    def compute_vortex(self, df:pl.DataFrame, window:int = 14, apply_to:str = 'Close', compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True)-> pl.DataFrame:
+    def compute_vortex(
+            self, df:pl.DataFrame, window:int = 14, 
+            apply_to:str = 'Close', apply_to_high:str = 'High', apply_to_low:str = 'Low',
+            compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True
+            )-> pl.DataFrame:
         feature_name = f"Vortex_{window}d_on_{apply_to}"
         close = df.select(apply_to).to_pandas()[apply_to]
-        vortex = VortexIndicator(close = close, window = window).vortex_indicator_pos()
+        high = df.select(apply_to_high).to_pandas()[apply_to_high]
+        low = df.select(apply_to_low).to_pandas()[apply_to_low]
+        vortex = VortexIndicator(close = close, high = high, low = low, window = window).vortex_indicator_pos()
         vortex = vortex.replace([np.inf, -np.inf], 0).ffill()
         df = df.with_columns(pl.Series(feature_name, vortex))
 
         if compute_clip_bands:
-            self._compute_clip_bands(feature_name, threshold)
+            df = self._compute_clip_bands(df, feature_name, threshold)
 
         if save_params:
-            self.param_collector[feature_name] = {"window": window, "apply_to": apply_to}
+            self.param_collector[feature_name] = {"window": window, "apply_to": apply_to, "apply_to_high": apply_to_high, "apply_to_low": apply_to_low}
             if compute_clip_bands:
                 self.param_collector[feature_name]["threshold"] = threshold
                 self.log_features_standard(feature_name)
