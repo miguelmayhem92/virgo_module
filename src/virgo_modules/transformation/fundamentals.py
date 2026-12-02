@@ -250,7 +250,7 @@ class DataTransformations:
                 (pl.col(norm) < pl.col(f"lower_{f}")).fill_null(False).cast(pl.Int64).alias(f"signal_low_{f}"),
                 (pl.col(norm) > pl.col(f"upper_{f}")).fill_null(False).cast(pl.Int64).alias(f"signal_up_{f}"),
             )
-            .drop(["_row", norm, up_rs, low_rs, f"lower_{f}", f"upper_{f}"])
+            .drop(["_row", up_rs, low_rs, f"lower_{f}", f"upper_{f}"])
         )
         return df
 
@@ -269,3 +269,77 @@ class DataTransformations:
         self.param_collector["features"].append(feature_name)
         self.param_collector["signals"].append(f'signal_up_{feature_name}')
         self.param_collector["signals"].append(f'signal_low_{feature_name}')
+
+    def produce_order_features(self, feature_name, save_features = False):
+        """
+        perform a feature that captures high and low values in an index. this is usefull to know duration/persistence of a signal
+
+        Parameters
+        ----------
+        feature_name (str): name of the feature
+        save_features (boolean): True to save feature configuration and feature names
+        
+        Returns
+        -------
+        None
+        """
+        signal_feature_name = f'discrete_signal_{feature_name}'
+        order_feature_name = f'order_signal_{feature_name}'
+
+        self.df[signal_feature_name] = np.where(
+            self.df[f'signal_up_{feature_name}'] == 1,1,
+            np.where(
+                self.df[f'signal_low_{feature_name}'] == 1,-1,0
+            )
+        )
+
+        ## indexing chains
+        self.df[f'lag_{signal_feature_name}'] = self.df[signal_feature_name].shift(1)
+        self.df['breack'] = np.where(self.df[f'lag_{signal_feature_name}'] != self.df[signal_feature_name],1,0)
+        self.df["chain_id"] = self.df.groupby("breack")["Date"].rank(method="first", ascending=True)
+        self.df["chain_id"] = np.where(self.df['breack'] == 1,self.df["chain_id"],np.nan)
+        self.df["chain_id"] = self.df["chain_id"].fillna(method='ffill')
+        self.df[order_feature_name] = self.df.groupby('chain_id')["Date"].rank(method="first", ascending=True)
+        self.df[order_feature_name] = self.df[order_feature_name]*self.df[signal_feature_name]
+        self.df = self.df.drop(columns = [f'lag_{signal_feature_name}', 'breack', "chain_id"])
+
+        ## saving features
+        if save_features:
+            self.signals.append(signal_feature_name)
+            self.signals.append(order_feature_name)
+    
+    def get_order_feature_nosignal(self,feature_name, save_features=False):
+        """
+        perform a feature that captures number of steps after the end of a signal
+
+        Parameters
+        ----------
+        feature_name (str): name of the feature
+        save_features (boolean): True to save feature configuration and feature names
+        
+        Returns
+        -------
+        None
+        """
+        order_feature_name = f'order_signal_{feature_name}'
+        ns_order_feature_name = f'ns_order_{feature_name}'
+        self.df = self.df.sort_values('Date')
+        self.df['lag_'] = self.df[order_feature_name].shift(1)
+        self.df['flag'] = np.where((self.df[order_feature_name] == 0) & (self.df['lag_']!=0),1,np.nan)
+        self.df = self.df.drop(columns=['lag_'])
+        self.df['order_'] = self.df.sort_values('Date').groupby(['flag']).cumcount() + 1
+        self.df['order_'] = self.df['order_'].fillna(method='ffill')
+        self.df['order_'] = np.where(self.df[order_feature_name]==0,self.df['order_'],0)
+        self.df = self.df.drop(columns=['flag'])
+        self.df['order_'] = self.df.sort_values('Date').groupby(['order_']).cumcount() + 1
+        norm_list = [f'norm_{feature_name}', f'z_{feature_name}', feature_name]
+        for norm_feature in norm_list:
+            try:
+                self.df['order_'] = np.sign(self.df[norm_feature])*self.df['order_']
+                break
+            except:
+                pass
+        self.df['order_'] = np.where(self.df[order_feature_name]==0,self.df['order_'],0)
+        self.df = self.df.rename(columns={'order_':ns_order_feature_name})
+        if save_features:
+            self.signals.append(ns_order_feature_name)

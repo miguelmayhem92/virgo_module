@@ -6,3 +6,4 @@ dist/
 .vscode/
 /virgo_module/
 .uv.lock
+uv.lock
