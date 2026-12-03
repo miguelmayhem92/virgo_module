@@ -1,0 +1,187 @@
+import numpy as np
+import polars as pl
+from sklearn.base import BaseEstimator, TransformerMixin
+from tsfresh.feature_extraction import feature_calculators
+
+
+class MySmartLag(BaseEstimator, TransformerMixin):
+    def __init__(self, config:dict, groupby_col:str="asset", date_col:str="Date"):
+        self.config = config
+        self.groupby_col = groupby_col
+        self.date_col = date_col
+
+    def fit(self, X: pl.DataFrame, y: pl.DataFrame=None):
+            return self
+
+    def transform(self, X: pl.DataFrame, y=None):
+        for feature_name, lags in self.config.items():
+            for lag in lags:
+                feature_name_result = f"{feature_name}_{lag}_lag_skpipe"
+                X = (
+                    X.with_row_index("_row")
+                    .sort(self.date_col)
+                    .with_columns(
+                        pl.col(feature_name)
+                        .shift(lag)
+                        .over(self.groupby_col, order_by=self.date_col)
+                        .alias(feature_name_result)
+                    )
+                    .with_columns(
+                        pl.col(feature_name_result)
+                        .fill_null(strategy="backward")
+                        .over(self.groupby_col, order_by=self.date_col)
+                    )
+                    .sort("_row")
+                    .drop("_row")
+                )
+        return X
+
+class MinMaxScalerTs(BaseEstimator, TransformerMixin):
+    
+    def __init__(self, feature_input: str, feature_max: str,
+                  feature_min: str, result_feature_name: str,
+                  ):
+        self.feature_input = feature_input
+        self.feature_max = feature_max
+        self.feature_min = feature_min
+        self.result_feature_name = result_feature_name
+
+    def fit(self, X:pl.DataFrame, y: pl.DataFrame=None):
+        return self
+    
+    def transform(self, X: pl.DataFrame, y: pl.DataFrame=None):
+        X = X.with_columns(
+            (
+                (pl.col(self.feature_input) - pl.col(self.feature_min))
+                / (pl.col(self.feature_max) - pl.col(self.feature_min))
+            ).alias(self.result_feature_name)
+        )
+        return X
+
+class MyTsTransformer(BaseEstimator, TransformerMixin):
+
+    """
+    Class that applies inverse hyperbolic sine for feature transformation.
+    this class is compatible with scikitlearn pipeline
+
+    Attributes
+    ----------
+    features : list
+        list of features to apply the transformation
+    prefix : str
+        prefix for the new features. is '' the features are overwrite
+
+    Methods
+    -------
+    fit(additional="", X=DataFrame, y=None):
+        fit transformation.
+    transform(X=DataFrame, y=None):
+        apply feature transformation
+    """
+
+    def __init__(self, feature_base:str, func_config:dict,
+                 groupby_col:str="asset", date_col:str="Date"):
+        self.feature_base = feature_base
+        self.func_config = self._sort_config_items(func_config)
+        self.groupby_col = groupby_col
+        self.date_col = date_col
+
+    def fit(self, X: pl.DataFrame, y: pl.DataFrame=None):
+        return self
+
+    def transform(self, X: pl.DataFrame, y: pl.DataFrame=None):
+        for func_name, config in self.func_config.items():
+            func_name = func_name.split("__")[1]
+            args = config.get("args",{})
+            base_window = config["base_window"]
+            result_feature_name = config["result_feature_name"]
+            udf_func = lambda x: getattr(feature_calculators, func_name)(x.to_numpy(), **args)  # noqa: B023
+            X = (
+                X.with_row_index("_row")
+                .sort(self.date_col)
+                .with_columns(
+                    pl.col(self.feature_base)
+                    .rolling_map(
+                        udf_func,
+                        window_size=base_window,
+                    )
+                    .over(self.groupby_col, order_by=self.date_col)
+                    .alias(result_feature_name)
+                )
+                .sort("_row")
+                .drop("_row")
+            )
+        return X
+
+class PartialDifferentiation(BaseEstimator, TransformerMixin):
+    def __init__(self, apply_on:str, d:float, threshold:float, 
+                 apply_log:bool=True, drop_apply_on:bool=True,
+                 result_feature_name:str="frac_diff",
+                 groupby_col:str="asset", date_col:str="Date"):
+        self.apply_on = apply_on
+        self.d = d
+        self.threshold = threshold
+        self.apply_log = apply_log
+        self.drop_apply_on = drop_apply_on
+        self.result_feature_name = result_feature_name
+        self.groupby_col = groupby_col
+        self.date_col = date_col
+
+    def fit(self, X: pl.DataFrame, y: pl.DataFrame=None):
+        self.weigh_matrix = self._get_vector()
+        self.weigh_width = len(self.weigh_matrix)
+        return self
+
+    def transform(self, X: pl.DataFrame, y: pl.DataFrame=None):
+        X = X.sort("Date")
+        apply_expr = pl.col(self.apply_on)
+        if self.apply_log:
+            apply_expr = apply_expr.log()
+
+        X = X.with_columns(apply_expr.alias("apply_on"))
+
+        w = self.weigh_matrix.ravel()
+        width = self.weigh_width
+
+        frac_expr = None
+        for i, wi in enumerate(w):
+            term = (
+                pl.col("apply_on")
+                .shift(width - 1 - i)
+                .over(self.groupby_col)
+                * float(wi)
+            )
+            frac_expr = term if frac_expr is None else frac_expr + term
+
+        X = X.with_columns(frac_expr.alias(self.result_feature_name))
+        X = X.drop(["apply_on"])
+        if self.drop_apply_on:
+            X = X.drop([self.apply_on])
+        return X
+
+    def _frac_diff(self, s: pl.Series) -> pl.Series:
+        w = self.weigh_matrix.ravel()
+        width = self.weigh_width
+
+        result = None
+        for i, wi in enumerate(w):
+            # the window's oldest value is shift(width - 1), the newest is shift(0)
+            term = s.shift(width - 1 - i) * float(wi)
+            result = term if result is None else result + term
+        return result
+    
+    def _get_vector(self)->np.array:
+        """
+        no matter the time seires
+        the vector does not change
+        """
+        w = [1.0]
+        k = 1
+        while True:
+            w_ = -w[-1] * (self.d - k + 1) / k
+            if abs(w_) < self.threshold:
+                break
+            w.append(w_)
+            k += 1
+        return np.array(w[::-1]).reshape(-1, 1)
+

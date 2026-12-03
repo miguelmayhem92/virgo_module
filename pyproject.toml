@@ -16,6 +16,7 @@ dependencies = [
     "pyarrow>=26.0.1",
     "pykalman==0.10.*",
     "pyyaml<7.0.0",
+    "scikit-learn>=1.9.1",
     "scipy>1.16",
     "seaborn>=0.13.2",
     "statsmodels>=0.15.0",
