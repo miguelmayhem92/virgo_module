@@ -114,10 +114,11 @@ class MyTsTransformer(BaseEstimator, TransformerMixin):
         return X
 
 class PartialDifferentiation(BaseEstimator, TransformerMixin):
-    def __init__(self, apply_on:str, d:float, threshold:float, 
-                 apply_log:bool=True, drop_apply_on:bool=True,
-                 result_feature_name:str="frac_diff",
-                 groupby_col:str="asset", date_col:str="Date"):
+     def _init_(self, apply_on:str, d:float, threshold:float,
+                  apply_log:bool=True, drop_apply_on:bool=True,
+                  result_feature_name:str="frac_diff",
+                  groupby_col:str="asset", date_col:str="Date"
+                  ):
         self.apply_on = apply_on
         self.d = d
         self.threshold = threshold
@@ -126,62 +127,53 @@ class PartialDifferentiation(BaseEstimator, TransformerMixin):
         self.result_feature_name = result_feature_name
         self.groupby_col = groupby_col
         self.date_col = date_col
-
-    def fit(self, X: pl.DataFrame, y: pl.DataFrame=None):
-        self.weigh_matrix = self._get_vector()
-        self.weigh_width = len(self.weigh_matrix)
-        return self
-
-    def transform(self, X: pl.DataFrame, y: pl.DataFrame=None):
-        X = X.sort("Date")
-        apply_expr = pl.col(self.apply_on)
-        if self.apply_log:
-            apply_expr = apply_expr.log()
-
-        X = X.with_columns(apply_expr.alias("apply_on"))
-
-        w = self.weigh_matrix.ravel()
-        width = self.weigh_width
-
-        frac_expr = None
-        for i, wi in enumerate(w):
-            term = (
-                pl.col("apply_on")
-                .shift(width - 1 - i)
-                .over(self.groupby_col)
-                * float(wi)
-            )
-            frac_expr = term if frac_expr is None else frac_expr + term
-
-        X = X.with_columns(frac_expr.alias(self.result_feature_name))
-        X = X.drop(["apply_on"])
-        if self.drop_apply_on:
-            X = X.drop([self.apply_on])
-        return X
-
-    def _frac_diff(self, s: pl.Series) -> pl.Series:
-        w = self.weigh_matrix.ravel()
-        width = self.weigh_width
-
-        result = None
-        for i, wi in enumerate(w):
-            # the window's oldest value is shift(width - 1), the newest is shift(0)
-            term = s.shift(width - 1 - i) * float(wi)
-            result = term if result is None else result + term
-        return result
-    
-    def _get_vector(self)->np.array:
-        """
-        no matter the time seires
-        the vector does not change
-        """
-        w = [1.0]
-        k = 1
-        while True:
-            w_ = -w[-1] * (self.d - k + 1) / k
-            if abs(w_) < self.threshold:
-                break
-            w.append(w_)
-            k += 1
-        return np.array(w[::-1]).reshape(-1, 1)
-
+ 
+     def fit(self, X, y=None):
+         self.weigh_matrix = self._get_vector()
+         self.weigh_width = len(self.weigh_matrix)
+         return self
+ 
+     def transform(self, X:pl.DataFrame, y:pl.DataFrame=None):
+         X = X.sort("Date").with_columns(
+                 pl.col(self.apply_on).alias("apply_on")
+             )
+ 
+         if self.apply_log:
+             X = X.with_columns(
+                 pl.col("apply_on").log().alias("apply_on")
+             )
+ 
+         X = X.with_columns(
+             pl.col("apply_on")
+             .map_batches(self._frac_diff, return_dtype=pl.Float64)
+             .over(self.groupby_col, order_by=self.date_col)
+             .alias(self.result_feature_name)
+         )
+         X = X.drop(["apply_on"])
+         if self.drop_apply_on:
+             X = X.drop([self.apply_on])
+         return X
+ 
+     def _frac_diff(self, s: pl.Series) -> pl.Series:
+         w = self.weigh_matrix.ravel()
+ 
+         return s.rolling_map(
+             lambda window: float(np.dot(w, window.to_numpy())),
+             window_size=self.weigh_width,
+             min_samples=self.weigh_width,
+         )
+ 
+     def _get_vector(self):
+         """
+         no matter the time seires
+         the vector does not change
+         """
+         w = [1.0]
+         k = 1
+         while True:
+             w_ = -w[-1] * (self.d - k + 1) / k
+             if abs(w_) < self.threshold:
+                 break
+             w.append(w_)
+             k += 1
+         return np.array(w[::-1]).reshape(-1, 1)
