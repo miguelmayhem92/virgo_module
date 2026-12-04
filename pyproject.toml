@@ -15,6 +15,7 @@ dependencies = [
     "polars>=2.0.0,<2.3.0",
     "pyarrow>=26.0.1",
     "pykalman==0.10.*",
+    "pyportfolioopt>=1.6.0",
     "pyyaml<7.0.0",
     "scikit-learn>=1.9.1",
     "scipy>1.16",
