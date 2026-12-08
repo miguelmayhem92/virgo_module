@@ -15,11 +15,12 @@ class SymbolDataExtractor:
     def get_data(self):
         self.df = self._individualget_data(self.symbol, collect_params=True, add_symbol_tag=True)
 
-    def extract_secondary_data(self, symbol:str, base_columns: list | None = None, rename_columns: dict | None = None):
+    def extract_secondary_data(self, symbol:str, base_columns: list | None = None, rename_columns: dict | None = None, add_symbol_tag:bool=False):
         right_df = self._individualget_data(symbol, 
                                             base_columns=base_columns, 
                                             rename_columns=rename_columns, 
-                                            collect_params=False
+                                            collect_params=False,
+                                            add_symbol_tag=add_symbol_tag
                                             )
         dates_vector = self.df.select("Date")
         right_df = dates_vector.join(right_df, on="Date", how="left")
@@ -64,15 +65,14 @@ class SymbolDataExtractor:
             )
             .sort('Date')
         )
-        if base_columns:
-            df = df.select(base_columns)
-        if rename_columns:
-            df = df.rename(rename_columns)
-
         if add_symbol_tag:
             df = df.with_columns(
                 pl.lit(symbol).alias("Symbol")
             )
+        if base_columns:
+            df = df.select(base_columns)
+        if rename_columns:
+            df = df.rename(rename_columns)
 
         if collect_params:
             self.settings_params["n_days"] = self.n_days
