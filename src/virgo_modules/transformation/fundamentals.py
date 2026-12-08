@@ -12,6 +12,7 @@ from ta.trend import VortexIndicator
 
 class DataTransformations:
     def __init__(self):
+        self.last_produced_feature_name = None
         self.param_collector = {"features": [], "signals": []}
 
     def compute_log_return(self, df:pl.DataFrame, lags:int=3, apply_to:str="Close", feature_name:bool   =False, save_params: bool = True)-> pl.DataFrame:
@@ -35,6 +36,7 @@ class DataTransformations:
         )
         if save_params:
             self.param_collector[feature_name] = {"lags": lags, "apply_to": apply_to}
+        self.last_produced_feature_name = feature_name
         return df
 
     def compute_log_volatility(self, df:pl.DataFrame, apply_to:str, trad_days:int=20, feature_name:bool = False, save_params: bool = True)-> pl.DataFrame:
@@ -57,6 +59,7 @@ class DataTransformations:
         )
         if save_params:
             self.param_collector[feature_name] = {"trad_days": trad_days, "apply_to": apply_to}
+        self.last_produced_feature_name = feature_name
         return df
 
     def compute_rsi(self, df:pl.DataFrame, window:int = 14, apply_to:str = 'Close',
@@ -75,6 +78,7 @@ class DataTransformations:
             if compute_clip_bands:
                 self.param_collector[feature_name]["threshold"] = threshold
                 self.log_features_standard(feature_name)
+        self.last_produced_feature_name = feature_name
         return df
 
     def compute_relative_ma(self, df:pl.DataFrame, ma1:int=4, ma2:int=7, apply_to:str = 'Close', threshold:float = 1.5, compute_clip_bands: bool = False, save_params: bool = True)-> pl.DataFrame:
@@ -103,6 +107,7 @@ class DataTransformations:
             if compute_clip_bands:
                 self.param_collector[feature_name]["threshold"] = threshold
                 self.log_features_standard(feature_name)
+        self.last_produced_feature_name = feature_name
         return df
 
     def compute_roc(self, df:pl.DataFrame, window:int = 14, apply_to:str = 'Close', compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True)-> pl.DataFrame:
@@ -120,6 +125,7 @@ class DataTransformations:
             if compute_clip_bands:
                 self.param_collector[feature_name]["threshold"] = threshold
                 self.log_features_standard(feature_name)
+        self.last_produced_feature_name = feature_name
         return df
 
     def compute_stoch_rsi(self, df:pl.DataFrame, window:int = 14, smooth1:int = 3, smooth2:int = 3, apply_to:str = 'Close', compute_clip_bands: bool = False, threshold:float = 1.5, save_params: bool = True)-> pl.DataFrame:
@@ -137,6 +143,7 @@ class DataTransformations:
             if compute_clip_bands:
                 self.param_collector[feature_name]["threshold"] = threshold
                 self.log_features_standard(feature_name)
+        self.last_produced_feature_name = feature_name
         return df
 
     def compute_stochastic_oscillator(
@@ -160,6 +167,7 @@ class DataTransformations:
             if compute_clip_bands:
                 self.param_collector[feature_name]["threshold"] = threshold
                 self.log_features_standard(feature_name)
+        self.last_produced_feature_name = feature_name
         return df
 
     def compute_williams_r(
@@ -183,6 +191,7 @@ class DataTransformations:
             if compute_clip_bands:
                 self.param_collector[feature_name]["threshold"] = threshold
                 self.log_features_standard(feature_name)
+        self.last_produced_feature_name = feature_name
         return df
 
     def compute_vortex(
@@ -206,6 +215,7 @@ class DataTransformations:
             if compute_clip_bands:
                 self.param_collector[feature_name]["threshold"] = threshold
                 self.log_features_standard(feature_name)
+        self.last_produced_feature_name = feature_name
         return df
 
     @staticmethod
