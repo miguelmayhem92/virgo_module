@@ -1,12 +1,10 @@
-import numpy as np 
-import pandas as pd
-import matplotlib.pyplot as plt
-
-from sklearn.linear_model import LinearRegression
-
 import fastcluster
-from scipy.cluster import hierarchy
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
 import seaborn as sns
+from scipy.cluster import hierarchy
+from sklearn.linear_model import LinearRegression
 
 SUFFIX = "**"
 
@@ -42,7 +40,7 @@ def sort_clusters(clusters:dict)->dict:
         sorted_clusters[cluster] = clusters[permutation[cluster - 1][1]]
     return sorted_clusters
 
-def plot_cluster(clusters:dict, correlations:pd.DataFrame, display=False, flag_items:list = []):
+def plot_cluster(clusters:dict, correlations:pd.DataFrame, display=False, flag_items:list = []):  # noqa: B006
     order = list(correlations.columns)
     order = order.copy()
     order = list(reversed(order))
@@ -54,7 +52,7 @@ def plot_cluster(clusters:dict, correlations:pd.DataFrame, display=False, flag_i
     data.columns = [f"{name}{SUFFIX}" if name in flag_items else name for name in data.columns]
 
     _ = sns.heatmap(data, annot=True, cmap='RdYlGn', center=0)
-    for cluster_id, cluster in clusters.items():
+    for cluster_id, cluster in clusters.items():  # noqa: PERF102
         xmin, xmax = min(cluster), max(cluster) # fix
         ymin, ymax = min(cluster), max(cluster)
         plt.axvline(x=xmin,
@@ -94,7 +92,7 @@ def get_eigen_clusters(clusters:dict, correlations:pd.DataFrame, returns:pd.Data
         idx = eigenvals.argsort()[::-1] # reverser sorting of indices
         eigenvals = eigenvals[idx] # re arrange the velues
         eigenvecs = eigenvecs[:, idx] # re arrange the vectors
-        #
+        
         val1 = eigenvals[0] # first value
         vec1 = eigenvecs[:, 0] # first vector
         F1 = (1 / np.sqrt(val1)) * np.multiply(vec1, cluster_returns.values).sum(axis=1)
@@ -147,5 +145,5 @@ def get_hpca_correlations(correlations:pd.DataFrame, coin_to_cluster:dict, betas
 
 def get_cluster_members(clusters:dict, correlations:pd.DataFrame)->dict:
     header = list(correlations.columns)
-    func_l = lambda v: [header[i] for i in v]  # noqa: E731
+    func_l = lambda v: [header[i] for i in v]
     return {k:func_l(v) for k,v in clusters.items()}

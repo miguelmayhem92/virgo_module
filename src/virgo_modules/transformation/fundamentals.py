@@ -394,6 +394,7 @@ class DataTransformations:
             .otherwise(0)
             .alias(ns_order_feature_name)
         )
+        df=df.drop("order_")
         if save_features:
             self.param_collector["signals"].append(ns_order_feature_name)
         return df
