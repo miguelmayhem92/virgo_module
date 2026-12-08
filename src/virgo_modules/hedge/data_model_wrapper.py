@@ -1,4 +1,4 @@
-from sklearn.pipeline import Pipeline
+import polars as pl
 
 
 class produce_model_wrapper:
@@ -23,21 +23,21 @@ class produce_model_wrapper:
     train_model(pipe=obj, model=obj, cv_=boolean):
         merge and train pipeline and machine learning model
     """
-    def __init__(self,data):
+    def __init__(self, data:pl.DataFrame):
         """
         Initialize object
 
         Parameters
         ----------
-        data (pd.DataFrame): data
+        data (pl.DataFrame): data
 
         Returns
         -------
         None
         """
-        self.data = data.copy()
+        self.data = data
     
-    def preprocess(self, validation_size:int, target, sample_weiths_col_name:list=None):
+    def preprocess(self, validation_size:int, target:list[str], sample_weiths_col_name:None|list[str]=None):
         """
         ingest data and split data between train and validation data and X and Y data
 
@@ -50,40 +50,21 @@ class produce_model_wrapper:
         -------
         None
         """
-        val_date = self.data.groupby('Date', as_index = False).agg(target_down = (target[0],'count')).sort_values('Date').iloc[-validation_size:,].head(1)['Date'].values[0]
+        val_date = self.data.select("Date").unique().sort("Date",descending=True).tail(validation_size).item(0,"Date")
         
-        train_data = self.data[self.data['Date'] < val_date].dropna()
-        val_data = self.data[self.data['Date'] >= val_date].dropna()
+        train_data = self.data.filter(pl.col("Date")<val_date).drop_nulls()
+        val_data = self.data.filter(pl.col("Date")>=val_date).drop_nulls()
 
         columns = [ x for x in train_data.columns if x not in target ]
-        X_train, y_train = train_data[columns], train_data[target]
-        X_val, y_val = val_data[columns], val_data[target]
+        X_train, y_train = train_data.select(*columns), train_data.select(target)
+        X_val, y_val = val_data.select(*columns), val_data.select(target)
         self.X_train = X_train
         self.y_train = y_train
         self.X_val = X_val
         self.y_val = y_val
         self.sample_weight = None
         if sample_weiths_col_name:
-            collector_classes = list()
-            for i in sample_weiths_col_name:
-                collector_classes.append(train_data[i])
+            collector_classes = list()  # noqa: C408
+            for column in sample_weiths_col_name:
+                collector_classes.append(train_data.select(column))
             self.sample_weight = collector_classes
-    
-    def train_model(self, pipe, model, cv_ = False):
-        """
-        merge and train pipeline and machine learning model
-
-        Parameters
-        ----------
-        pipe (int): sklearn pipeline object
-        model (list): model
-
-        Returns
-        -------
-        None
-        """
-        self.model = model
-        self.pipe_transform = pipe
-        self.pipeline = Pipeline([('pipe_transform',self.pipe_transform), ('model',self.model)])
-        self.pipeline.fit(self.X_train, self.y_train)
-        self.features_to_model = self.pipeline[:-1].transform(self.X_train).columns

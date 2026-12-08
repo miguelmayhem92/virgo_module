@@ -112,9 +112,16 @@ class MyTsTransformer(BaseEstimator, TransformerMixin):
                 .drop("_row")
             )
         return X
+    
+    @staticmethod
+    def _sort_config_items(config:dict)->dict:
+        pairs = [(int(x.split("__")[0]), x) for x in list(config.keys())]
+        sorted_pairs = sorted(pairs, key=lambda x: x[0])
+        sorted_pairs = [x[1] for x in sorted_pairs]
+        return {k:config[k] for k in sorted_pairs}.copy()
 
 class PartialDifferentiation(BaseEstimator, TransformerMixin):
-     def _init_(self, apply_on:str, d:float, threshold:float,
+     def __init__(self, apply_on:str, d:float, threshold:float,
                   apply_log:bool=True, drop_apply_on:bool=True,
                   result_feature_name:str="frac_diff",
                   groupby_col:str="asset", date_col:str="Date"

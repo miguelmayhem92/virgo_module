@@ -93,7 +93,7 @@ class DuplicatorTransformer(BaseEstimator, TransformerMixin):
         return X
 
 class PolarsDropCorrelatedFeatures(BaseEstimator, TransformerMixin):
-    def _init_(self, threshold=0.8, method="pearson"):
+    def __init__(self, threshold=0.8, method="pearson"):
         self.threshold = threshold
         self.method = method
 

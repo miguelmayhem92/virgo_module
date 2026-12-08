@@ -4,13 +4,13 @@ from sklearn.base import BaseEstimator, TransformerMixin
 DATE_TRANSFORMATIONS = {
      "month": lambda column: column.dt.month(),
      "day_of_month": lambda column: column.dt.day(),
-     # Feature-engine/pandas: Monday=0, Sunday=6
      "day_of_week": lambda column: column.dt.weekday() - 1,
      "hour": lambda column: column.dt.hour(),
+     "week": lambda column: column.dt.week(),
  }
 
 class PolarsDatetimeFeatures(BaseEstimator, TransformerMixin):
-     def _init_(
+     def __init__(
              self,
              datetime_column,
              transformations,
