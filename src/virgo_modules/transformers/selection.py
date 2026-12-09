@@ -25,6 +25,7 @@ class FeatureSelector(BaseEstimator, TransformerMixin):
         self.columns = columns
 
     def fit(self, X: pl.DataFrame, y: pl.DataFrame=None):
+        self.is_fitted_ = True
         return self
 
     def transform(self, X: pl.DataFrame, y: pl.DataFrame=None):
@@ -52,6 +53,7 @@ class SmartDropFeatures(BaseEstimator, TransformerMixin):
         self.columns = columns
 
     def fit(self, X: pl.DataFrame, y: pl.DataFrame=None):
+        self.is_fitted_ = True
         return self
 
     def transform(self, X: pl.DataFrame, y: pl.DataFrame=None):
@@ -83,6 +85,7 @@ class DuplicatorTransformer(BaseEstimator, TransformerMixin):
         self.suffix = suffix
 
     def fit(self, X: pl.DataFrame, y: pl.DataFrame=None):
+        self.is_fitted_ = True
         return self
 
     def transform(self, X: pl.DataFrame, y: pl.DataFrame=None):
@@ -156,6 +159,7 @@ class PolarsDropCorrelatedFeatures(BaseEstimator, TransformerMixin):
             np.asarray(numeric_columns, dtype=object)[drop_mask].tolist()
         )
         self.features_to_drop = self.features_to_drop_
+        self.is_fitted_ = True
         return self
 
     def transform(self, X:pl.DataFrame):

@@ -10,35 +10,36 @@ DATE_TRANSFORMATIONS = {
  }
 
 class PolarsDatetimeFeatures(BaseEstimator, TransformerMixin):
-     def __init__(
-             self,
-             datetime_column,
-             transformations,
-             drop_original=False,
-     ):
-         self.datetime_column = datetime_column
-         self.transformations = transformations
-         self.drop_original = drop_original
- 
-     def fit(self, X:pl.DataFrame, y=None):
-         return self
- 
-     def transform(self, X):
-         expressions = []
-         datetime_column = pl.col(self.datetime_column)
-         for transformation in self.transformations:
-             if transformation not in DATE_TRANSFORMATIONS:
-                 raise ValueError(
-                     f"Unsupported transformation: {transformation}"
-                 )
-             output_name = (
-                 f"{self.datetime_column}_{transformation}"
-             )
-             expressions.append(
-                 DATE_TRANSFORMATIONS[transformation](datetime_column)
-                 .alias(output_name)
-             )
-         X = X.with_columns(expressions)
-         if self.drop_original:
-             X = X.drop(self.datetime_column)
-         return X
+    def __init__(
+            self,
+            datetime_column,
+            transformations,
+            drop_original=False,
+    ):
+        self.datetime_column = datetime_column
+        self.transformations = transformations
+        self.drop_original = drop_original
+
+    def fit(self, X:pl.DataFrame, y=None):
+        self.is_fitted_ = True
+        return self
+
+    def transform(self, X):
+        expressions = []
+        datetime_column = pl.col(self.datetime_column)
+        for transformation in self.transformations:
+            if transformation not in DATE_TRANSFORMATIONS:
+                raise ValueError(
+                    f"Unsupported transformation: {transformation}"
+                )
+            output_name = (
+                f"{self.datetime_column}_{transformation}"
+            )
+            expressions.append(
+                DATE_TRANSFORMATIONS[transformation](datetime_column)
+                .alias(output_name)
+            )
+        X = X.with_columns(expressions)
+        if self.drop_original:
+            X = X.drop(self.datetime_column)
+        return X
