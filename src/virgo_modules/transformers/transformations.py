@@ -76,21 +76,20 @@ class InteractionFeatures(BaseEstimator, TransformerMixin):
         apply feature transformation
     """
 
-    def __init__(self, feature_list1:list[str], feature_list2:list[str]):
-        self.feature_list1 = feature_list1
-        self.feature_list2 = feature_list2
+    def __init__(self, feature_pair_list:list[list[str,str]]):
+        self.feature_pair_list = feature_pair_list
 
     def fit(self, X, y=None):
         return self
     
     def transform(self, X, y=None):
-        for f1 in self.feature_list1:
-            for f2 in self.feature_list2:
-                fn = f"interact_{f1}_{f2}"
-                X = self.simple_div_interaction(X, f1, f2, fn)
+        for pair in self.feature_pair_list:
+            f1, f2 = pair[0], pair[1]    
+            fn = f"interact_{f1}_{f2}"
+            X = self._simple_div_interaction(X, f1, f2, fn)
         return X
 
-    def _simple_div_interaction(self, data, feature1, feature2, feature_name):
+    def _simple_div_interaction(self, data:pl.DataFrame, feature1:str, feature2:str, feature_name:str):
             data = (
                 data
                 .with_columns(
@@ -98,10 +97,13 @@ class InteractionFeatures(BaseEstimator, TransformerMixin):
                 )
             )
             data = (
-                pl.when(pl.col(feature_name).is_infinite())
-                .then(0)
-                .otherwise(pl.col(feature_name))
-                .alias(feature_name)
+                data
+                .with_columns(
+                    pl.when(pl.col(feature_name).is_infinite())
+                    .then(0)
+                    .otherwise(pl.col(feature_name))
+                    .alias(feature_name)
+                )
             )
             data = data.with_columns(
                 pl.col(feature_name).fill_null(0)
@@ -137,7 +139,7 @@ class InverseHyperbolicSine(BaseEstimator, TransformerMixin):
     def fit(self, X, y=None):
         return self
 
-    def transform(self, X, y=None):
+    def transform(self, X:pl.DataFrame, y=None):
         for feature in self.features:
             X = X.with_columns(
                 pl.col(feature).arcsinh().alias(f"{self.prefix}{feature}")
