@@ -19,7 +19,7 @@ class MySmartLag(BaseEstimator, TransformerMixin):
             for lag in lags:
                 feature_name_result = f"{feature_name}_{lag}_lag_skpipe"
                 X = (
-                    X.with_row_index("_row")
+                    X.with_row_index("_row") # to preserve initial order
                     .sort(self.date_col)
                     .with_columns(
                         pl.col(feature_name)
@@ -100,7 +100,7 @@ class MyTsTransformer(BaseEstimator, TransformerMixin):
             result_feature_name = config["result_feature_name"]
             udf_func = lambda x: getattr(feature_calculators, func_name)(x.to_numpy(), **args)  # noqa: B023
             X = (
-                X.with_row_index("_row")
+                X.with_row_index("_row")  # to preserve initial order
                 .sort(self.date_col)
                 .with_columns(
                     pl.col(self.feature_base)
@@ -145,6 +145,7 @@ class PartialDifferentiation(BaseEstimator, TransformerMixin):
         return self
 
     def transform(self, X:pl.DataFrame, y:pl.DataFrame=None):
+        X = X.with_row_index("_row") # to preserve initial order
         X = X.sort("Date").with_columns(
                 pl.col(self.apply_on).alias("apply_on")
             )
@@ -160,6 +161,7 @@ class PartialDifferentiation(BaseEstimator, TransformerMixin):
             .over(self.groupby_col, order_by=self.date_col)
             .alias(self.result_feature_name)
         )
+        X = X.sort("_row").drop("_row")
         X = X.drop(["apply_on"])
         if self.drop_apply_on:
             X = X.drop([self.apply_on])

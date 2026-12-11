@@ -1,6 +1,6 @@
 [project]
 name = "virgo_modules"
-version = "1.0.1"
+version = "1.0.2"
 description = "data processing modules for virgo"
 authors = [
     {name = "miguel",email = "miguelmayhem92@gmail.com"}
