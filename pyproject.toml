@@ -1,6 +1,6 @@
 [project]
 name = "virgo_modules"
-version = "1.0.2"
+version = "1.0.3"
 description = "data processing modules for virgo"
 authors = [
     {name = "miguel",email = "miguelmayhem92@gmail.com"}
@@ -15,7 +15,7 @@ dependencies = [
     "pandas<3.0.0",
     "plotly>=7.2.0",
     "polars>=2.0.0,<2.3.0",
-    "pyarrow>=26.0.1",
+    "pyarrow>=4.0.0",
     "pykalman==0.10.*",
     "pyportfolioopt>=1.6.0",
     "pyyaml<7.0.0",
