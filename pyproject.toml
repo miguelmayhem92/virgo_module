@@ -1,10 +1,12 @@
 [project]
 name = "virgo_modules"
-version = "1.0.4"
+version = "1.0.5"
 description = "data processing modules for virgo"
 authors = [
     {name = "miguel",email = "miguelmayhem92@gmail.com"}
 ]
+readme = "README.md"
+license = "MIT"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "fastcluster>1.2.5",
