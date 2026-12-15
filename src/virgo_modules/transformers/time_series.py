@@ -39,25 +39,44 @@ class MySmartLag(BaseEstimator, TransformerMixin):
 
 class MinMaxScalerTs(BaseEstimator, TransformerMixin):
     
-    def __init__(self, feature_input: str, feature_max: str,
-                  feature_min: str, result_feature_name: str,
-                  ):
-        self.feature_input = feature_input
-        self.feature_max = feature_max
-        self.feature_min = feature_min
-        self.result_feature_name = result_feature_name
+    def __init__(self, configs: dict, date_col:str="Date", groupby_col:str="asset"):
+        self.configs = configs
+        self.date_col = date_col
+        self.groupby_col = groupby_col
 
     def fit(self, X:pl.DataFrame, y: pl.DataFrame=None):
         self.is_fitted_ = True 
         return self
     
     def transform(self, X: pl.DataFrame, y: pl.DataFrame=None):
-        X = X.with_columns(
-            (
-                (pl.col(self.feature_input) - pl.col(self.feature_min))
-                / (pl.col(self.feature_max) - pl.col(self.feature_min))
-            ).alias(self.result_feature_name)
-        )
+        for feature, config in self.configs:
+            window = config["window"]
+            feature_result_name = f"minmax_scaled_{window}d_{feature}"
+            X = (
+                X
+                .with_columns(
+                    min_ = pl.col(feature).rolling_min_by(
+                        self.groupby_col,
+                        window_size=window,
+                        min_samples=1,
+                        by=self.date_col
+                    ),
+                    max_ = pl.col(feature).rolling_max_by(
+                        self.groupby_col,
+                        window_size=window,
+                        min_samples=1,
+                        by=self.date_col
+                    )
+                )
+                .with_columns(
+                    ((pl.col(feature) - pl.col("min_"))
+                    /
+                    (pl.col("max_") - pl.col("min_")))
+                    .alias(feature_result_name)
+                )
+                .drop(["min_", "max_"])
+            )
+
         return X
 
 class MyTsTransformer(BaseEstimator, TransformerMixin):
