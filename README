@@ -12,7 +12,6 @@ the libraries:
    + statistical analysis and modeling:
    + scikit learn
    + hmmlearn
-   + Optuna
    + statsmodels
 * visualization
    + plotly

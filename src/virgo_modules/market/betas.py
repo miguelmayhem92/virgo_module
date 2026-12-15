@@ -1,16 +1,15 @@
 import gc
 
-import pandas as pd
+import polars as pl
 import numpy as np
 
 from sklearn.linear_model import HuberRegressor
 from scipy import stats
 
-import matplotlib.pyplot as plt
-import seaborn as sns; sns.set()
-
 from matplotlib import cm
 import matplotlib.colors as mcolors
+import matplotlib.pyplot as plt
+
 
 class MarketAnalysis:
     """
@@ -39,19 +38,19 @@ class MarketAnalysis:
         compute full report, global and latest window
     """
 
-    def __init__(self, data, market_features, return_col, col_map=None):
-        self.data = data.dropna()
+    def __init__(self, data: pl.DataFrame, market_features: list, return_col: str, col_map: dict = None):
+        self.data = data.drop_null()
         self.market_features = market_features
         self.return_cols = return_col
         self.col_map=col_map
         
-    def compute_beta(self, data, feature_x, feature_y):
+    def compute_beta(self, data: pl.DataFrame, feature_x: str, feature_y: str):
         """
         compute betas given x and y using robust linear regression
 
         Parameters
         ----------
-        data (pd.DataFrame): input data containing analysis features
+        data (pl.DataFrame): input data containing analysis features
         feature_x (str): name of the feature x
         feature_y (str): name of the feature y
 
@@ -59,20 +58,20 @@ class MarketAnalysis:
         -------
         (beta(str), alpha(str))
         """
-        x = data[feature_x].values.reshape(-1,1)
-        y = data[feature_y].values.reshape(-1,1)
+        x = data.select(feature_x).to_numpy().reshape(-1,1)
+        y = data.select(feature_y).to_numpy().reshape(-1,1)
         huber_regr = HuberRegressor(fit_intercept = True)
         huber_regr.fit(x, y)
         beta, alpha = huber_regr.coef_[0], huber_regr.intercept_
         return beta, alpha
 
-    def get_correlation(self, data, feature_x, feature_y):
+    def get_correlation(self, data: pl.DataFrame, feature_x: str, feature_y: str):
         """
         compute correlation given x and y
 
         Parameters
         ----------
-        data (pd.DataFrame): input data containing analysis features
+        data (pl.DataFrame): input data containing analysis features
         feature_x (str): name of the feature x
         feature_y (str): name of the feature y
 
@@ -80,18 +79,18 @@ class MarketAnalysis:
         -------
         r (float)
         """
-        x = data[feature_x]
-        y = data[feature_y]
+        x = data.select(feature_x).to_numpy()
+        y = data.select(feature_y).to_numpy()
         r = stats.mstats.pearsonr(x, y)[0]
         return r
 
-    def produce_beta_report(self, data):
+    def produce_beta_report(self, data:pl.DataFrame):
         """
         produce beta report
 
         Parameters
         ----------
-        data (pd.DataFrame): input data containing analysis features
+        data (pl.DataFrame): input data containing analysis features
 
         Returns
         -------
@@ -110,11 +109,15 @@ class MarketAnalysis:
             result["beta"].append(beta)
             result["alpha"].append(alpha)
             result["r"].append(r)
-        pd_result = pd.DataFrame(result)
-        pd_result = pd_result.sort_values("r", ascending=False)
+        pl_result = pl.DataFrame(result)
+        pl_result = pl_result.sort("r", descending=True)
         if self.col_map:
-            pd_result["map_market_index"] = pd_result.market_index.map(self.col_map)
-        return pd_result
+            pl_result = pl_result.with_columns(
+                pl.col("market_index")
+                .replace_strict(self.col_map, default=None)
+                .alias("map_market_index")
+            )
+        return pl_result
         
     def compute_general_report(self, sample_size, offset, index=False, subsample_ts=False, show_plot=True):
         """
@@ -130,54 +133,54 @@ class MarketAnalysis:
 
         Returns
         -------
-        (report (pd.DataFrame), latest_report (pd.DataFrame), figure (mtpl.plt))
+        (report (pl.DataFrame), latest_report (pl.DataFrame), figure (mtpl.plt))
         """
         general_report = self.produce_beta_report(self.data)
-        current_report = self.produce_beta_report(self.data.iloc[sample_size:,:])
+        current_report = self.produce_beta_report(self.data.slice(sample_size, self.data.height - sample_size))
         if not index:
-            index = general_report.head(1).market_index.values[0]
-        b = general_report[general_report.market_index == index].beta.values
-        a = general_report[general_report.market_index == index].alpha.values
+            index = general_report.head(1).select("market_index").item(0, "market_index")
+        b = general_report.filter(pl.col("market_index") == index).select("beta").to_numpy()
+        a = general_report.filter(pl.col("market_index") == index).select("alpha").to_numpy()
 
         figure, ax = plt.subplot_mosaic(
             [["scatter_total", "scatter_sample",'ts','ts']],
             layout="constrained",
             figsize=(18, 5)
         )
-        x = self.data[self.return_cols]
-        y = self.data[index]
+        x = self.data.select(self.return_cols).to_numpy()
+        y = self.data.select(index).to_numpy()
         ax['scatter_total'].scatter(x, y)
         ax['scatter_total'].plot(x, b*x+a, color='red')
 
         if subsample_ts:
-            merger_df = self.data.iloc[-subsample_ts:,:].copy()
+            merger_df = self.data.slice(-subsample_ts, self.data.height).clone()
         else:
-            merger_df = self.data.copy()
-        ax['ts'].plot(merger_df.Date, merger_df.Close, color = 'grey', alpha = 0.3)
+            merger_df = self.data.clone()
+        ax['ts'].plot(merger_df.select("Date").to_numpy(), merger_df.select("Close").to_numpy(), color = 'grey', alpha = 0.3)
         b_array = list()
         for i in range(0,len(merger_df)-sample_size,offset):
-            merger_ = merger_df.sort_values('Date', ascending = False).iloc[i:i+sample_size,:]
+            merger_ = merger_df.sort('Date', descending=True).slice(i, i+sample_size)
             b, a = self.compute_beta(merger_, self.return_cols, index)
-            x = merger_[self.return_cols]
-            y = merger_[index]
+            x = merger_.select(self.return_cols).to_numpy()
+            y = merger_.select(index).to_numpy()
             normalize_ = mcolors.Normalize(vmin=-2.0, vmax=2.0)
             colormap_ = cm.jet
             ax['scatter_sample'].plot(x, y,'o', color = 'blue', alpha = 0.1)
             ax['scatter_sample'].plot(x, b*x+a, color=colormap_(normalize_(b)))
             ax['scatter_sample'].set_xlim(-0.08, 0.08)
             ax['scatter_sample'].set_ylim(-0.08, 0.08)
-            plot = ax['ts'].scatter(merger_.Date, merger_.Close, color=colormap_(normalize_(b)), s = 10)
+            _ = ax['ts'].scatter(merger_.select("Date").to_numpy(), merger_.select("Close").to_numpy(), color=colormap_(normalize_(b)), s = 10)
             b_array.append(b)
         normalize_ = mcolors.Normalize(vmin=np.min(b_array), vmax=np.max(b_array))
         colormap_ = cm.jet
-        x_global = self.data[self.return_cols]
+        x_global = self.data.select(self.return_cols).to_numpy()
         scalarmappaple = cm.ScalarMappable(norm=normalize_, cmap=colormap_)
         scalarmappaple.set_array(x_global)
         if self.col_map:
             map_index = self.col_map.get(index)
             title = f'market analysis of {map_index}'
         else:
-            title = f'market analysis'
+            title = 'market analysis'
         plt.title(title)
         plt.colorbar(scalarmappaple)
         del merger_df

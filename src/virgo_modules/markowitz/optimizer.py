@@ -1,5 +1,5 @@
 from scipy import optimize
-import pandas as pd
+import polars as pl
 import numpy as np
 from pypfopt.risk_models import risk_matrix
 from pypfopt.efficient_frontier import EfficientFrontier
@@ -7,7 +7,7 @@ from pypfopt.efficient_frontier import EfficientFrontier
 
 class MarkowitzOptimizer:
     def __init__(self, data, return_cols, window_cov=10, frontier_mode=None):
-        self.data_ = data[["Date"]+return_cols].dropna().sort_values("Date").copy()
+        self.data_ = data.select(["Date"] + return_cols).drop_null().sort("Date").clone()
         self.window_cov = window_cov
         self.return_cols = return_cols
         self.n_features = len(return_cols)
@@ -18,14 +18,13 @@ class MarkowitzOptimizer:
         bounds = tuple((0,1) for _ in range(self.n_features))  # weights bounds
         init_guess = [1/self.n_features for _ in range(self.n_features)] ## initial guess of weiths
         feature_result_names = [f"optimal_{x}" for x in self.return_cols]
-        self.data_[feature_result_names] = np.nan
+        self.data_ = self.data_.with_columns([pl.lit(np.nan).alias(name) for name in feature_result_names])
 
         for i in range(self.window_cov,len(self.data_)):
-            self.returns = self.data_.iloc[i][self.return_cols].values
+            self.returns = self.data_.slice(i, 1).select(self.return_cols).to_numpy().flatten()
             self.returns[self.returns == -np.inf] = 0.0001
             self.returns[self.returns == +np.inf] = 0.0001
-            df_input_cov = self.data_.iloc[i-self.window_cov:i,:][self.return_cols]
-            df_input_cov.replace([np.inf, -np.inf], np.nan, inplace=True)
+            df_input_cov = self.data_.slice(i-self.window_cov, self.window_cov).select(self.return_cols)
             df_input_cov = df_input_cov.fillna(0.0001)
             self.cov = risk_matrix(
                 prices=df_input_cov,
@@ -49,10 +48,13 @@ class MarkowitzOptimizer:
                 case _:
                     raise Exception("no method defined")
 
-            self.data_.iloc[i,-self.n_features:] = [float(x) for x in optimal_weights]
+            self.data_.iloc[i,-self.n_features:] = [float(x) for x in optimal_weights] # fixme in claude advanced
             
-        self.data_[feature_result_names] = self.data_[feature_result_names].astype(float).round(6) 
-        self.data_["sum_weights"] = self.data_[feature_result_names].sum(axis=1)
+        self.data_ = self.data_.with_columns(
+            pl.col(feature_result_names).cast(pl.Float64).round(6)
+        ).with_columns(
+            pl.sum_horizontal(feature_result_names).alias("sum_weights")
+        )
         self.feature_result_names = feature_result_names
         return self.data_
     

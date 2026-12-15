@@ -1,0 +1,31 @@
+[project]
+name = "virgo_modules"
+version = "1.0.4"
+description = "data processing modules for virgo"
+authors = [
+    {name = "miguel",email = "miguelmayhem92@gmail.com"}
+]
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "fastcluster>1.2.5",
+    "hmmlearn>=0.3.3",
+    "matplotlib>=3.11.2",
+    "nbformat>=4.2.0",
+    "numpy>=2.2.0,<3.0.0",
+    "pandas<3.0.0",
+    "plotly>=7.2.0",
+    "polars>=2.0.0,<2.3.0",
+    "pyarrow>=4.0.0",
+    "pykalman==0.10.*",
+    "pyportfolioopt>=1.6.0",
+    "pyyaml<7.0.0",
+    "scikit-learn>=1.9.1",
+    "scipy>1.16",
+    "seaborn>=0.13.2",
+    "statsmodels>=0.15.0",
+    "ta==0.10.*",
+    "tsfresh>0.20",
+    "yfinance==0.2.*",
+]
+
+[tool.poetry.dependencies]
