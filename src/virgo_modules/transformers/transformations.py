@@ -2,7 +2,7 @@ import polars as pl
 from sklearn.base import BaseEstimator, TransformerMixin
 
 
-class SmartLogScaling(BaseEstimator, TransformerMixin):
+class SmartLogScaling(TransformerMixin, BaseEstimator):
     """
     Class that applies log scaling and error with negatives or zeros
     
@@ -56,7 +56,7 @@ class SmartLogScaling(BaseEstimator, TransformerMixin):
         return X
 
 
-class InteractionFeatures(BaseEstimator, TransformerMixin):
+class InteractionFeatures(TransformerMixin, BaseEstimator):
     """
     Class that applies feature interaction.
     this class is compatible with scikitlearn pipeline
@@ -111,7 +111,7 @@ class InteractionFeatures(BaseEstimator, TransformerMixin):
             return data
 
 
-class InverseHyperbolicSine(BaseEstimator, TransformerMixin):
+class InverseHyperbolicSine(TransformerMixin, BaseEstimator):
 
     """
     Class that applies inverse hyperbolic sine for feature transformation.

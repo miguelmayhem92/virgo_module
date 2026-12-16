@@ -4,7 +4,7 @@ from sklearn.base import BaseEstimator, TransformerMixin
 from tsfresh.feature_extraction import feature_calculators
 
 
-class MySmartLag(BaseEstimator, TransformerMixin):
+class MySmartLag(TransformerMixin, BaseEstimator):
     def __init__(self, config:dict, groupby_col:str="asset", date_col:str="Date"):
         self.config = config
         self.groupby_col = groupby_col
@@ -37,7 +37,7 @@ class MySmartLag(BaseEstimator, TransformerMixin):
                 )
         return X
 
-class MinMaxScalerTs(BaseEstimator, TransformerMixin):
+class MinMaxScalerTs(TransformerMixin, BaseEstimator):
     
     def __init__(self, configs: dict, date_col:str="Date", groupby_col:str="asset"):
         self.configs = configs
@@ -81,7 +81,7 @@ class MinMaxScalerTs(BaseEstimator, TransformerMixin):
 
         return X
 
-class MyTsTransformer(BaseEstimator, TransformerMixin):
+class MyTsTransformer(TransformerMixin, BaseEstimator):
 
     """
     Class that applies inverse hyperbolic sine for feature transformation.
@@ -144,7 +144,7 @@ class MyTsTransformer(BaseEstimator, TransformerMixin):
         sorted_pairs = [x[1] for x in sorted_pairs]
         return {k:config[k] for k in sorted_pairs}.copy()
 
-class PartialDifferentiation(BaseEstimator, TransformerMixin):
+class PartialDifferentiation(TransformerMixin, BaseEstimator):
     def __init__(self, apply_on:str, d:float, threshold:float,
                 apply_log:bool=True, drop_apply_on:bool=True,
                 result_feature_name:str="frac_diff",

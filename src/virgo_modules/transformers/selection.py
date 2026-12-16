@@ -3,7 +3,7 @@ import polars as pl
 from sklearn.base import BaseEstimator, TransformerMixin
 
 
-class FeatureSelector(BaseEstimator, TransformerMixin):
+class FeatureSelector(TransformerMixin, BaseEstimator):
     """
     Class that applies selection of features.
     this class is compatible with scikitlearn pipeline
@@ -31,7 +31,7 @@ class FeatureSelector(BaseEstimator, TransformerMixin):
     def transform(self, X: pl.DataFrame, y: pl.DataFrame=None):
         return X.select(self.columns)
 
-class SmartDropFeatures(BaseEstimator, TransformerMixin):
+class SmartDropFeatures(TransformerMixin, BaseEstimator):
     """
     Class that applies drop feature if feature exists.
     this class is compatible with scikitlearn pipeline
@@ -60,7 +60,7 @@ class SmartDropFeatures(BaseEstimator, TransformerMixin):
         drop_list = [x for x in self.columns if x in X.columns]
         return X.drop(drop_list)
 
-class DuplicatorTransformer(BaseEstimator, TransformerMixin):
+class DuplicatorTransformer(TransformerMixin, BaseEstimator):
     """
     duplicates a feature
     
@@ -95,7 +95,7 @@ class DuplicatorTransformer(BaseEstimator, TransformerMixin):
             )
         return X
 
-class PolarsDropCorrelatedFeatures(BaseEstimator, TransformerMixin):
+class PolarsDropCorrelatedFeatures(TransformerMixin, BaseEstimator):
     def __init__(self, threshold=0.8, method="pearson"):
         self.threshold = threshold
         self.method = method

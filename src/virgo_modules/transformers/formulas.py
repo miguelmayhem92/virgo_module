@@ -8,7 +8,7 @@ from patsy import dmatrix
 from sklearn.base import BaseEstimator, TransformerMixin
 
 
-class SplineMarketReturnJumpWaves(BaseEstimator, TransformerMixin):
+class SplineMarketReturnJumpWaves(TransformerMixin, BaseEstimator):
     """
     Class that gets a feature returns and performs countings so that a spline regression model can be fitted
 

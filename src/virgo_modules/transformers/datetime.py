@@ -9,7 +9,7 @@ DATE_TRANSFORMATIONS = {
      "week": lambda column: column.dt.week(),
  }
 
-class PolarsDatetimeFeatures(BaseEstimator, TransformerMixin):
+class PolarsDatetimeFeatures(TransformerMixin, BaseEstimator):
     def __init__(
             self,
             datetime_column,
