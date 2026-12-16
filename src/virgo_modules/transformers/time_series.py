@@ -49,24 +49,24 @@ class MinMaxScalerTs(BaseEstimator, TransformerMixin):
         return self
     
     def transform(self, X: pl.DataFrame, y: pl.DataFrame=None):
-        for feature, config in self.configs:
+        for feature, config in self.configs.items():
             window = config["window"]
             feature_result_name = f"minmax_scaled_{window}d_{feature}"
             X = (
                 X
+                .with_row_index("_row") # to preserve initial order
+                .sort(self.date_col)
                 .with_columns(
                     min_ = pl.col(feature).rolling_min_by(
-                        self.groupby_col,
+                        self.date_col,
                         window_size=window,
-                        min_samples=1,
-                        by=self.date_col
-                    ),
+                        min_samples=1
+                    ).over(self.groupby_col),
                     max_ = pl.col(feature).rolling_max_by(
-                        self.groupby_col,
+                        self.date_col,
                         window_size=window,
-                        min_samples=1,
-                        by=self.date_col
-                    )
+                        min_samples=1
+                    ).over(self.groupby_col)
                 )
                 .with_columns(
                     ((pl.col(feature) - pl.col("min_"))
@@ -75,6 +75,8 @@ class MinMaxScalerTs(BaseEstimator, TransformerMixin):
                     .alias(feature_result_name)
                 )
                 .drop(["min_", "max_"])
+                .sort("_row")
+                .drop("_row")
             )
 
         return X
