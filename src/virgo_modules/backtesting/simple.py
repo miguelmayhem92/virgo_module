@@ -167,7 +167,7 @@ class SignalAnalyserObject:
             after_type = dfw.item(-1, dfw.columns.index('signal_type'))
             window_types = dfw.slice(1,-1).select("signal_type").unique().to_series().to_list()
             n_window_type = len(window_types)
-            if n_window_type == 1:
+            if n_window_type == 1:  # noqa: SIM102
                 if (before_type == after_type) and (window_types[0] != after_type):
                     df = df.with_row_index('_idx').with_columns(
                         pl.when((pl.col('_idx') >= start_i + 1) & (pl.col('_idx') < end_i - 1))
@@ -191,7 +191,7 @@ class SignalAnalyserObject:
         """
         signal_position = self.signal_position
         df = self.df.slice(0, -self.test_size).clone()
-        returns_list = list()
+        returns_list = list()  # noqa: C408
 
         for days in days_list:
             feature_ = f'return_{days}d'
@@ -294,7 +294,7 @@ class SignalAnalyserObject:
         if self.return_fig:
             return fig
 
-    def create_backtest_signal(self,days_strategy:int, high_exit:float|bool = False, low_exit:float|bool = False, open_in_list:list[str]=["down"]):
+    def create_backtest_signal(self,days_strategy:int, high_exit:float|bool = False, low_exit:float|bool = False, open_in_list:list[str]=["down"]):  # noqa: B006
         """
         Initialize object
 
@@ -327,7 +327,7 @@ class SignalAnalyserObject:
 
         open_in_list_items = len(open_in_list)
         fig, axs = plt.subplots(1,open_in_list_items, figsize = (7*open_in_list_items,6))
-        messages = list()
+        messages = list()  # noqa: C408
         for i, open_in in enumerate(open_in_list):
             axs_ = axs if open_in_list_items == 1 else axs[i]
             if open_in == 'down':
@@ -613,8 +613,8 @@ class IterateSignalAnalyse(SignalAnalyserObject):
         -------
         None
         """
-        results = list()
-        for key in self.arguments_to_test.keys():
+        results = list()  # noqa: C408
+        for key in self.arguments_to_test.keys():  # noqa: SIM118
             configuration = self.arguments_to_test.get(key)
             df = getattr(self.object_stock, self.method)(self.data,**configuration)
             signal_assess = SignalAnalyserObject(df, show_plot = show_plot_iter, test_size = self.test_data_size, feature_name = self.feature_name)
