@@ -1,6 +1,10 @@
 import random
+from itertools import combinations, chain
 
+import numpy as np
 import polars as pl
+import plotly.graph_objects as go
+from plotly.colors import DEFAULT_PLOTLY_COLORS
 from hmm.trainer import CustomHmmPermutationImportance, TrainerHmm
 
 
@@ -359,3 +363,171 @@ def seed_finder(train_params:dict, relevance_params:dict, n_seed:int = 100,max_r
 
     df_results = pl.DataFrame(results).sort(['train_relevance'], ascending = [False])
     return df_results
+
+
+
+
+# fix this thing
+def cluster_hmm_analysis(self, n_clusters,features_hmm, test_data_size, seed, lag_returns_state=7, corr_threshold = 0.75, plot = False, save_features = False, model = False):
+    """
+    create or use a hmm model
+
+    Parameters
+    ----------
+    n_clusters (int): number of clusters or states to calculate
+    features_hmm (list): features to be considered in hmm model when training
+    test_data_size (int): size of the test data. Note that the remaining is going to be used as training data
+    seed (int): seed for the model inizialization
+    lag_returns_state (int) : lags for returns of the state
+    corr_threshold (float): correlation threshold for initial feature selection
+    plot (boolean): True to display hmm states analysis
+    save_features (boolean): True to save features and configurations
+    model (obj): if provided, no model will be trainend and the provided model will be used to get hmm features
+
+    Returns
+    -------
+    None
+    """
+    if not model:
+
+        df_new = self.df
+        data_train = df_new.iloc[:-test_data_size,:]
+        data_test = df_new.iloc[-test_data_size:,:]
+
+        th = TrainerHmm(data_train, features_hmm, n_clusters=n_clusters,corr_thrshold=corr_threshold, seed = seed)
+        th.train()
+        pipeline_hmm = th.hmm_model
+        self.model_hmm = pipeline_hmm
+        self.test_data_hmm = data_test
+
+        ### first feature: the hidden state
+        self.df['hmm_feature'] = self.model_hmm.predict(self.df)
+        self.create_hmm_derived_features(lag_returns = lag_returns_state)
+
+        ## completion
+
+        hidden_states = pipeline_hmm.predict(data_train)
+        map_ = {i:f'state_{i}' for i in range(n_clusters)}
+        color_map = { i:DEFAULT_PLOTLY_COLORS[i] for i in range(n_clusters)}
+
+        data_train['HMM'] = hidden_states
+        data_train['HMM_state'] =  data_train['HMM'].map(map_)
+
+        hidden_states = pipeline_hmm.predict(data_test)
+        data_test['HMM'] = hidden_states
+        data_test['HMM_state'] =  data_test['HMM'].map(map_)
+
+    if model:
+        self.df['hmm_feature'] = model.predict(self.df)
+        self.create_hmm_derived_features(lag_returns = lag_returns_state)
+
+    if save_features:
+        self.features.append('hmm_feature')
+        self.features.append('hmm_chain_order')
+        self.settings_hmm = {'n_clusters':n_clusters,'features_hmm':features_hmm, 'test_data_size':test_data_size, 'seed':seed,'lag_returns_state':lag_returns_state, 'corr_threshold':corr_threshold }
+
+    if plot:
+
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(x=data_train['Date'], y=data_train['Close'], mode='lines',name = 'history', marker_color = 'grey'))
+        for state in data_train['HMM_state'].unique():
+            dfi = data_train[data_train['HMM_state'] == state]
+            hmm_id = dfi['HMM'].unique()[0]
+            fig.add_trace(go.Scatter(x=dfi['Date'], y=dfi['Close'], mode='markers',name = state, marker_color = color_map[hmm_id]))
+        fig.update_layout(height=500, width=1200)
+        fig.show()
+
+        print('---------------------------------------------------------')
+
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(x=data_test['Date'], y=data_test['Close'], mode='lines',name = 'history', marker_color = 'grey'))
+        for state in data_test['HMM_state'].unique():
+            dfi = data_test[data_test['HMM_state'] == state]
+            hmm_id = dfi['HMM'].unique()[0]
+            fig.add_trace(go.Scatter(x=dfi['Date'], y=dfi['Close'], mode='markers',name = state, marker_color = color_map[hmm_id]))
+        fig.update_layout(height=500, width=1200)
+        fig.show()
+
+# fix this thing
+def stategy_simulator(self, features, hmm_feature = True):
+    """
+    execute strategy and get some performance metrics like sharpe ratio, return. This method creates some new attributes
+
+    Parameters
+    ----------
+    features (list): list of features to be tested as strategies
+    hmm_feature (boolean): include hmm feature
+    
+    Returns
+    -------
+    None
+    """
+    columns_ = ['Date', 'Close','Open'] + features + ['HMM']
+    states = list(self.df.hmm_feature.unique())
+    states.sort()
+    test_data = self.test_data_hmm[columns_]
+
+    ## benchmark return
+    test_data['lrets_bench'] = np.log(test_data['Close']/test_data['Close'].shift(1))
+    test_data['bench_prod'] = test_data['lrets_bench'].cumsum()
+    test_data['bench_prod_exp'] = np.exp(test_data['bench_prod']) - 1
+
+    signal_feature_list = list()
+    ## continous signals
+    for feature in features:
+        signal_name = f'signal_{feature}'
+        test_data[signal_name] = np.where(test_data[feature]>0,1,0)
+        signal_feature_list.append(signal_name)
+
+    ## one hot encoding of states
+    if hmm_feature:
+        for state in states:
+            state_name = f'hmm_state_{state}'
+            test_data[state_name] = np.where(test_data['HMM'] == state,1,0)
+            signal_feature_list.append(state_name)
+
+    self.test_data_strategy = test_data
+
+    ### combination of features
+
+    signal_feature_list_combination = chain.from_iterable(combinations(signal_feature_list, r) for r in range(len(signal_feature_list)+1))
+    signal_feature_list_combination = [list(x) for x in signal_feature_list_combination][1:]
+
+    ### testing strategy
+
+    ##### benchmark
+    bench_sharpe = self.sharpe_ratio(test_data['bench_prod_exp'].values)
+    bench_rets = round(test_data['bench_prod_exp'].values[-1]*100,1)
+
+    benchmark = {
+        'bench_rets':bench_rets,
+        'bench_sharpe':bench_sharpe
+    }
+
+    returns_log = dict()
+
+    for i,strategy in enumerate(signal_feature_list_combination):
+
+        test_data = self.treat_signal_strategy(test_data, strategy)
+
+        ## strategy return
+        # test_data['lrets_strat'] = np.log(test_data['Open'].shift(-1)/test_data['Open']) * test_data['main_signal']
+        test_data['lrets_strat'] = np.log(test_data['Close'].shift(-1)/test_data['Close']) * test_data['main_signal']
+        test_data['lrets_prod'] = test_data['lrets_strat'].cumsum()
+        test_data['strat_prod_exp'] = np.exp(test_data['lrets_prod']) - 1
+        test_data = test_data.dropna(inplace = False)
+
+        strat_rets = round(test_data['strat_prod_exp'].values[-1]*100,1)
+        strat_sharpe = self.sharpe_ratio(test_data['strat_prod_exp'].values)
+
+        returns_log[i] = {
+            'strategy': strategy,
+            'strat_rets':strat_rets,
+            'strat_sharpe':strat_sharpe
+
+        }
+        df_returns_log = pl.DataFrame(returns_log).T.sort_values('strat_rets', ascending = False)
+
+    self.strategy_log = df_returns_log
+    self.best_strategy =  df_returns_log.iloc[0,:].strategy
+    self.top_10_strategy = list(df_returns_log.iloc[0:10,:].strategy.values)
