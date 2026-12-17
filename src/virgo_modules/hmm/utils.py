@@ -1,9 +1,10 @@
-import polars as pl
 import random
 
-from hmm.trainer import TrainerHmm, CustomHmmPermutationImportance
+import polars as pl
+from hmm.trainer import CustomHmmPermutationImportance, TrainerHmm
 
-def states_relevance_score(data, default_benchmark_sd = 0.00003, t_threshold = 2)->[float, pl.DataFrame, int]:
+
+def states_relevance_score(data, default_benchmark_sd = 0.00003, t_threshold = 2)->tuple[float, pl.DataFrame, int]:
     '''
     calculate relevance score and summary report for hmm model
 
@@ -114,7 +115,7 @@ def create_hmm_derived_features(df:pl.DataFrame, lag_returns:int)->pl.DataFrame:
     Returns:
             df (pd.DataFrame): dataframe with extra hmm features as columns
     """
-    f = df.sort("Date")
+    df = df.sort("Date")
     ## indexing chains
     df = (
         df.sort("Date")
@@ -205,10 +206,7 @@ def evaluate_model_chains(data:pl.DataFrame, n_clusters:int, at_least_states:int
     condition_3 = at_least_length <= med_length
     condition_4 = (train_observedstates == n_clusters)
 
-    if  condition_1 and condition_2 and condition_3 and condition_4:
-        return True
-    else:
-        return False
+    return bool(condition_1 and condition_2 and condition_3 and condition_4)
 
 def iterate_training(trials, train_params, relevance_params):
     """
@@ -223,7 +221,7 @@ def iterate_training(trials, train_params, relevance_params):
             results (list): list of valid relevance scores
             kept_model (obj): model (pipeling) that is kept, if it exists
     """
-    results = list()
+    results = list()  # noqa: C408
     kept_model=None
     for _ in range(trials):
         try:
@@ -243,7 +241,7 @@ def iterate_training(trials, train_params, relevance_params):
             if relevance_hmm:
                 results.append(relev)
                 kept_model = result_model
-        except:
+        except Exception:  # noqa: BLE001, S110
             pass
         del th
     if not kept_model:
@@ -264,13 +262,12 @@ def hmm_feature_selection(max_features:int, trials:int, train_params:dict, relev
     Returns:
             results (pd.DataFrame): summary relevace score per excluded feature
     """
-    results = {'index':list(),'feature_to_drop':list(), 'median relevance excluding feature':list()}
+    results = {'index':list(),'feature_to_drop':list(), 'median relevance excluding feature':list()}  # noqa: C408
     i=0
     init_num_features = len(train_params.get('features_hmm'))
     while max_features <= init_num_features:
         print(init_num_features)
         if i==0:
-            exclude = None
             r,model= iterate_training(trials, train_params, relevance_params)
             for ri in r:
                 results['index'].append(0)
@@ -313,7 +310,7 @@ def seed_finder(train_params:dict, relevance_params:dict, n_seed:int = 100,max_r
     Returns:
             df_results (pd.DataFrame): summary table of seed and relevance score
     """
-    seeds = list()
+    seeds = list()  # noqa: C408
     i_ = 0
     while len(seeds) < max_results and i_ < n_seed:
         # print(i_)
@@ -340,11 +337,11 @@ def seed_finder(train_params:dict, relevance_params:dict, n_seed:int = 100,max_r
                 print('new model candidate was found, seed saved')
                 seeds.append(seed)
             i_ += 1
-        except:
+        except Exception:  # noqa: BLE001
             i_ += 1
     print('best seeds', seeds)
     ## searching the best seed
-    results = {'seed' : list(),'train_relevance': list()}
+    results = {'seed' : list(),'train_relevance': list()}  # noqa: C408
 
     for seed_x in seeds:
         train_params['seed'] = seed_x

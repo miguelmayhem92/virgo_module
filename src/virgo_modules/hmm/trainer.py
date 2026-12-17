@@ -1,16 +1,14 @@
+import matplotlib.pyplot as plt
+import numpy as np
 import polars as pl
+import seaborn as sns
+from hmm.utils import create_hmm_derived_features, states_relevance_score
 from hmmlearn.hmm import GaussianHMM
-
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import RobustScaler
-import numpy as np
 
-import matplotlib.pyplot as plt
-import seaborn as sns; sns.set()
 
-from hmm.utils import create_hmm_derived_features, states_relevance_score  # noqa: E402
-
-class TrainerHmm():
+class TrainerHmm:
     """
         wrapper that gaussian model
         this class follows scikit learn practices
@@ -35,7 +33,7 @@ def __init__(self, data:pl.DataFrame,
             features_hmm:list,
             n_clusters:int= 3,
             corr_thrshold:float = 0.65,
-            seed:int = None,
+            seed:None|int = None,
             ):
     """
     Initialize object
@@ -114,7 +112,7 @@ def plot_training_results(self, lag_diff_returns):
     )
     df_train = create_hmm_derived_features(df_train, lag_diff_returns,)
     n = len(self.features_hmm)+1
-    fig, axs = plt.subplots(n, 1, figsize=(10, 3*n), sharex=True)
+    _, axs = plt.subplots(n, 1, figsize=(10, 3*n), sharex=True)
     for i,feature in enumerate(self.features_hmm):
         axs[i].plot(df_train["Date"].to_numpy(), df_train[feature].to_numpy())
         axs[i].set_title(feature)
@@ -129,13 +127,13 @@ def plot_training_results(self, lag_diff_returns):
         axs[i + 1].scatter(df["Date"].to_numpy(), df["Close"].to_numpy())
 
     n = 1
-    fig, axs = plt.subplots(n, 1, figsize=(10, 3*n), sharex=True)
+    _, axs = plt.subplots(n, 1, figsize=(10, 3*n), sharex=True)
     df_plot = df_train.drop_null()
     sns.boxplot(data=df_plot, x="hmm_feature", y="chain_return", hue="hmm_feature", ax=axs)
     axs.axhline(0.5, linestyle='--')
     del df_train
 
-class CustomHmmPermutationImportance():
+class CustomHmmPermutationImportance:
     """
     class that is going to perform feature importance using feature permutation
     note: this method is inpired in the same method that is available in scikit-learn
@@ -154,7 +152,7 @@ class CustomHmmPermutationImportance():
     fit():
         fit class
     """
-    def __init__(self, model, X:pl.DataFrame, n_repeats:int=5,random_state:int=False, features:list = list(), lag:int = 4):
+    def __init__(self, model, X:pl.DataFrame, n_repeats:int=5,random_state:int=False, features:list = list[str], lag:int = 4):
         """
         Initialize object
 
@@ -190,7 +188,7 @@ class CustomHmmPermutationImportance():
         None
         """
         if self.__random_state:
-            self.__seeds = list()
+            self.__seeds = []
             for _ in range(self.n_repeats):
                 seed = np.random.randint(1,500)
                 self.__seeds.append(seed)
@@ -212,7 +210,7 @@ class CustomHmmPermutationImportance():
         )
         self.__X = create_hmm_derived_features(df=self.__X, lag_returns=self.__lag)
         init_relevance, _, _  = states_relevance_score(self.__X)
-        self.results = {feature: list() for feature in self.features}
+        self.results = {feature: [] for feature in self.features}
         if self.__random_state:
             self.__generate_seeds()
         for feature in self.features:
@@ -234,7 +232,7 @@ class CustomHmmPermutationImportance():
                 _ = X_.with_columns(pl.Series("hmm_feature", predictions))
                 X_ = create_hmm_derived_features(df=X_, lag_returns=self.__lag)
 
-                tmp_df = (
+                _ = (
                     X_.group_by(["hmm_feature", "chain_id"])
                     .agg(pl.col("hmm_chain_order").max().alias("chain_lenght"))
                     .group_by("hmm_feature")
