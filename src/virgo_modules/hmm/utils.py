@@ -364,11 +364,33 @@ def seed_finder(train_params:dict, relevance_params:dict, n_seed:int = 100,max_r
     df_results = pl.DataFrame(results).sort(['train_relevance'], ascending = [False])
     return df_results
 
+def sharpe_ratio(return_series, n_trad_days = 255, rf = 0.01):
+    """
+    perform sharpe ratio of a given time series return
 
+    Parameters
+    ----------
+    return_series (pd.series): time series of the returns
+    n_trad_days (int): trading days to anualize returns
+    rf (float): anual free risk rate
+    
+    Returns
+    -------
+    sharpe_ratio (float): sharpe ratio 
+    """
+    nsqrt = np.sqrt(n_trad_days)
+    mean = return_series.mean() * n_trad_days
+    sigma = return_series.std() * nsqrt
+    sharpe_ratio = round((mean-rf)/sigma,2)
+    return sharpe_ratio
 
 
 # fix this thing
-def cluster_hmm_analysis(self, n_clusters,features_hmm, test_data_size, seed, lag_returns_state=7, corr_threshold = 0.75, plot = False, save_features = False, model = False):
+def cluster_hmm_analysis(
+        data:pl.DataFrame, n_clusters: int, features_hmm:list[str], test_data_size:int, seed:int,
+        lag_returns_state:int=7, corr_threshold:float = 0.75,
+        plot:bool = False, save_features:bool = False, model:None|object = None
+    )->dict:
     """
     create or use a hmm model
 
@@ -388,21 +410,23 @@ def cluster_hmm_analysis(self, n_clusters,features_hmm, test_data_size, seed, la
     -------
     None
     """
+    settings_hmm = dict()
     if not model:
 
-        df_new = self.df
-        data_train = df_new.iloc[:-test_data_size,:]
-        data_test = df_new.iloc[-test_data_size:,:]
+        df_new = data
+        data_train = df_new.slice(0, -test_data_size)
+        data_test = df_new.slice(-test_data_size, -1)
 
         th = TrainerHmm(data_train, features_hmm, n_clusters=n_clusters,corr_thrshold=corr_threshold, seed = seed)
         th.train()
         pipeline_hmm = th.hmm_model
-        self.model_hmm = pipeline_hmm
-        self.test_data_hmm = data_test
 
-        ### first feature: the hidden state
-        self.df['hmm_feature'] = self.model_hmm.predict(self.df)
-        self.create_hmm_derived_features(lag_returns = lag_returns_state)
+        df_new = (
+            df_new.with_columns(
+                 pl.Series("hmm_feature", pipeline_hmm.predict(df_new))
+            )
+        )
+        df_new = create_hmm_derived_features(df_new, lag_returns = lag_returns_state)
 
         ## completion
 
@@ -410,29 +434,37 @@ def cluster_hmm_analysis(self, n_clusters,features_hmm, test_data_size, seed, la
         map_ = {i:f'state_{i}' for i in range(n_clusters)}
         color_map = { i:DEFAULT_PLOTLY_COLORS[i] for i in range(n_clusters)}
 
-        data_train['HMM'] = hidden_states
-        data_train['HMM_state'] =  data_train['HMM'].map(map_)
+        data_train = data_train.with_columns(
+                pl.Series("hmm_feature", hidden_states)
+        )
+        data_train = data_train.with_columns(
+            pl.col('HMM').replace_strict(map_, default=None).alias('HMM_state')
+        )
 
         hidden_states = pipeline_hmm.predict(data_test)
-        data_test['HMM'] = hidden_states
-        data_test['HMM_state'] =  data_test['HMM'].map(map_)
+        data_test = data_test.with_columns(pl.Series('HMM', hidden_states))
+        data_test = data_test.with_columns(
+            pl.col('HMM').replace_strict(map_, default=None).alias('HMM_state')
+        )
 
     if model:
-        self.df['hmm_feature'] = model.predict(self.df)
-        self.create_hmm_derived_features(lag_returns = lag_returns_state)
+        df_new = (
+            df_new.with_columns(
+                    pl.Series("hmm_feature", pipeline_hmm.predict(df_new))
+            )
+        )
+        df_new = create_hmm_derived_features(df_new, lag_returns = lag_returns_state)
 
     if save_features:
-        self.features.append('hmm_feature')
-        self.features.append('hmm_chain_order')
-        self.settings_hmm = {'n_clusters':n_clusters,'features_hmm':features_hmm, 'test_data_size':test_data_size, 'seed':seed,'lag_returns_state':lag_returns_state, 'corr_threshold':corr_threshold }
+        settings_hmm = {'n_clusters':n_clusters,'features_hmm':features_hmm, 'test_data_size':test_data_size, 'seed':seed,'lag_returns_state':lag_returns_state, 'corr_threshold':corr_threshold }
 
     if plot:
 
         fig = go.Figure()
         fig.add_trace(go.Scatter(x=data_train['Date'], y=data_train['Close'], mode='lines',name = 'history', marker_color = 'grey'))
         for state in data_train['HMM_state'].unique():
-            dfi = data_train[data_train['HMM_state'] == state]
-            hmm_id = dfi['HMM'].unique()[0]
+            dfi = data_train.filter(pl.col("HMM_state") == state)
+            hmm_id = dfi['HMM'].unique().to_series().to_list()[0]
             fig.add_trace(go.Scatter(x=dfi['Date'], y=dfi['Close'], mode='markers',name = state, marker_color = color_map[hmm_id]))
         fig.update_layout(height=500, width=1200)
         fig.show()
@@ -442,14 +474,59 @@ def cluster_hmm_analysis(self, n_clusters,features_hmm, test_data_size, seed, la
         fig = go.Figure()
         fig.add_trace(go.Scatter(x=data_test['Date'], y=data_test['Close'], mode='lines',name = 'history', marker_color = 'grey'))
         for state in data_test['HMM_state'].unique():
-            dfi = data_test[data_test['HMM_state'] == state]
-            hmm_id = dfi['HMM'].unique()[0]
+            dfi = data_test.filter(pl.col("HMM_state") == state)
+            hmm_id = dfi['HMM'].to_series().to_list()[0]
             fig.add_trace(go.Scatter(x=dfi['Date'], y=dfi['Close'], mode='markers',name = state, marker_color = color_map[hmm_id]))
         fig.update_layout(height=500, width=1200)
         fig.show()
 
+    return settings_hmm
+
+def treat_signal_strategy(self,test_data, strategy):
+    """
+    helper method that treats signals and converts signals to 1 or 0
+
+    Parameters
+    ----------
+    test_data (pd.DataFrame): test data
+    strategy (list): features to get the strategy
+    
+    Returns
+    -------
+    test_data (pd.DataFrame): test data with extra columns that are the strategy (main_signal)
+    """
+    hmm_states_list = [x for x in strategy if 'hmm_state_' in x]
+    other_features = [x for x in strategy if x not in hmm_states_list]
+
+    test_data['hmm_signal'] = 0
+    test_data['features_signal'] = 0
+    test_data['main_signal'] = 0
+
+    ## hmm_feature
+    if len(hmm_states_list) > 0:
+        test_data['hmm_signal'] = test_data.loc[:,hmm_states_list].sum(axis=1)
+        test_data['hmm_signal'] = np.where(test_data['hmm_signal'] > 0,1,0)
+
+    ### other features
+    if len(other_features) > 0:
+        test_data['features_signal'] = test_data.loc[:,other_features].sum(axis=1)
+        test_data['features_signal'] = np.where(test_data['features_signal'] == len(other_features),1,0)
+
+    ## combined signals
+
+    if len(hmm_states_list) > 0 and len(other_features) > 0:
+        test_data['main_signal'] = np.where((test_data['features_signal'] == 1) & (test_data['hmm_signal'] == 1),1,0)
+
+    elif len(hmm_states_list) > 0 and len(other_features) == 0:
+        test_data['main_signal'] = np.where((test_data['features_signal'] == 0) & (test_data['hmm_signal'] == 1),1,0)
+
+    elif len(hmm_states_list) == 0 and len(other_features) > 0:
+        test_data['main_signal'] = np.where((test_data['features_signal'] == 1) & (test_data['hmm_signal'] == 0),1,0)
+
+    return test_data
+
 # fix this thing
-def stategy_simulator(self, features, hmm_feature = True):
+def stategy_simulator(data:pl.DataFrame, test_data_size:int, features:list[str], hmm_feature = True)->dict:
     """
     execute strategy and get some performance metrics like sharpe ratio, return. This method creates some new attributes
 
@@ -463,9 +540,10 @@ def stategy_simulator(self, features, hmm_feature = True):
     None
     """
     columns_ = ['Date', 'Close','Open'] + features + ['HMM']
-    states = list(self.df.hmm_feature.unique())
+    states = data.select("hmm_feature").unique().to_series().to_slit()
     states.sort()
-    test_data = self.test_data_hmm[columns_]
+    data_test = data.slice(-test_data_size, -1)
+    test_data = data_test.select(columns_).to_pandas()
 
     ## benchmark return
     test_data['lrets_bench'] = np.log(test_data['Close']/test_data['Close'].shift(1))
@@ -486,8 +564,6 @@ def stategy_simulator(self, features, hmm_feature = True):
             test_data[state_name] = np.where(test_data['HMM'] == state,1,0)
             signal_feature_list.append(state_name)
 
-    self.test_data_strategy = test_data
-
     ### combination of features
 
     signal_feature_list_combination = chain.from_iterable(combinations(signal_feature_list, r) for r in range(len(signal_feature_list)+1))
@@ -496,7 +572,7 @@ def stategy_simulator(self, features, hmm_feature = True):
     ### testing strategy
 
     ##### benchmark
-    bench_sharpe = self.sharpe_ratio(test_data['bench_prod_exp'].values)
+    bench_sharpe = sharpe_ratio(test_data['bench_prod_exp'].values)
     bench_rets = round(test_data['bench_prod_exp'].values[-1]*100,1)
 
     benchmark = {
@@ -508,7 +584,7 @@ def stategy_simulator(self, features, hmm_feature = True):
 
     for i,strategy in enumerate(signal_feature_list_combination):
 
-        test_data = self.treat_signal_strategy(test_data, strategy)
+        test_data = treat_signal_strategy(test_data, strategy)
 
         ## strategy return
         # test_data['lrets_strat'] = np.log(test_data['Open'].shift(-1)/test_data['Open']) * test_data['main_signal']
@@ -518,7 +594,7 @@ def stategy_simulator(self, features, hmm_feature = True):
         test_data = test_data.dropna(inplace = False)
 
         strat_rets = round(test_data['strat_prod_exp'].values[-1]*100,1)
-        strat_sharpe = self.sharpe_ratio(test_data['strat_prod_exp'].values)
+        strat_sharpe = sharpe_ratio(test_data['strat_prod_exp'].values)
 
         returns_log[i] = {
             'strategy': strategy,
@@ -528,6 +604,11 @@ def stategy_simulator(self, features, hmm_feature = True):
         }
         df_returns_log = pl.DataFrame(returns_log).T.sort_values('strat_rets', ascending = False)
 
-    self.strategy_log = df_returns_log
-    self.best_strategy =  df_returns_log.iloc[0,:].strategy
-    self.top_10_strategy = list(df_returns_log.iloc[0:10,:].strategy.values)
+    strategy_log = df_returns_log
+    best_strategy =  df_returns_log.iloc[0,:].strategy
+    top_10_strategy = list(df_returns_log.iloc[0:10,:].strategy.values)
+    return {
+        "strategy_log": strategy_log,
+        "best_strategy": best_strategy,
+        "top_10_strategy": top_10_strategy
+    }
